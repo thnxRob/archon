@@ -5,7 +5,8 @@
  * bonuses follow the Atari measurements (7, 6, 4, 3, 1, 0).
  *
  * Arena movement is spread wider than the original 75% / 100% pair so a
- * Golem does not walk like a Unicorn. Change `arenaSpeed` to taste.
+ * Golem does not walk like a Unicorn. Fast and mid-fast icons are tuned
+ * to feel agile; Golem and Troll stay slow. Change `arenaSpeed` to taste.
  */
 
 export type Side = 'light' | 'dark';
@@ -119,7 +120,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 3,
     hp: 5,
-    arenaSpeed: 205,
+    arenaSpeed: 278,
     drawScale: 0.92,
     accent: '#f4f7fb',
     attack: atk({
@@ -139,7 +140,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 3,
     hp: 5,
-    arenaSpeed: 156,
+    arenaSpeed: 220,
     drawScale: 0.94,
     accent: '#c5e4ff',
     attack: atk({
@@ -159,7 +160,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 3,
     hp: 8,
-    arenaSpeed: 218,
+    arenaSpeed: 330,
     drawScale: 1,
     accent: '#9fd4ff',
     attack: atk({
@@ -200,7 +201,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 4,
     hp: 9,
-    arenaSpeed: 248,
+    arenaSpeed: 360,
     drawScale: 1.02,
     accent: '#fff6d8',
     attack: atk({
@@ -220,7 +221,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 4,
     hp: 15,
-    arenaSpeed: 186,
+    arenaSpeed: 268,
     drawScale: 1.05,
     accent: '#7ee7ff',
     attack: atk({
@@ -240,7 +241,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 5,
     hp: 12,
-    arenaSpeed: 214,
+    arenaSpeed: 322,
     drawScale: 1.06,
     accent: '#ff7a18',
     attack: atk({
@@ -264,7 +265,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'teleport',
     range: 3,
     hp: 10,
-    arenaSpeed: 142,
+    arenaSpeed: 188,
     drawScale: 1,
     accent: '#8ec7ff',
     attack: atk({
@@ -284,7 +285,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 3,
     hp: 5,
-    arenaSpeed: 205,
+    arenaSpeed: 278,
     drawScale: 0.84,
     accent: '#b6e38a',
     attack: atk({
@@ -304,7 +305,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 3,
     hp: 8,
-    arenaSpeed: 150,
+    arenaSpeed: 214,
     drawScale: 1.02,
     accent: '#e0a15a',
     attack: atk({
@@ -324,7 +325,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 3,
     hp: 8,
-    arenaSpeed: 198,
+    arenaSpeed: 292,
     drawScale: 1,
     accent: '#e7ffe8',
     attack: atk({
@@ -369,7 +370,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'ground',
     range: 3,
     hp: 6,
-    arenaSpeed: 148,
+    arenaSpeed: 208,
     drawScale: 1,
     accent: '#7dff6a',
     attack: atk({
@@ -389,7 +390,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 5,
     hp: 10,
-    arenaSpeed: 190,
+    arenaSpeed: 300,
     drawScale: 1,
     accent: '#e08cff',
     attack: atk({
@@ -407,7 +408,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'fly',
     range: 4,
     hp: 17,
-    arenaSpeed: 168,
+    arenaSpeed: 252,
     drawScale: 1.28,
     accent: '#ff5a3c',
     attack: atk({
@@ -427,7 +428,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
     movement: 'teleport',
     range: 3,
     hp: 10,
-    arenaSpeed: 148,
+    arenaSpeed: 196,
     drawScale: 1,
     accent: '#ff8ad4',
     attack: atk({

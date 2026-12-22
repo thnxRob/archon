@@ -56,7 +56,7 @@ The strategy board is the original 9×9 map: 25 light squares, 25 dark squares, 
 
 Arena obstacles block movement and shots. Rocks and bushes have hit points. **Golem and Troll boulders** are the heavy attacks that break them; everything else is stopped and leaves the cover standing. Numbers live in [`src/config.ts`](src/config.ts).
 
-Life, damage, recharge, and projectile speeds follow the original. Arena *movement* speed is spread wider than the 1983 75% / 100% pair, on purpose, so a Golem does not keep up with a Unicorn, a Valkyrie, or a Knight. Change `arenaSpeed` in the config if you want the historical gap back.
+Life, damage, recharge, and projectile speeds follow the original. Arena *movement* speed is spread wider than the 1983 75% / 100% pair, on purpose, so a Golem or Troll stays heavy while a Unicorn, Valkyrie, Phoenix, or Banshee feels quick. Change `arenaSpeed` in the config to retune that gap.
 
 ## What's next
 
