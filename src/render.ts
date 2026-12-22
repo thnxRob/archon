@@ -17,16 +17,29 @@ export const VIEW_H = 720;
 
 const SERIF = 'Georgia, "Palatino Linotype", Palatino, serif';
 const SANS = 'ui-sans-serif, system-ui, sans-serif';
-const LEVEL_COLORS = ['#f3eee4', '#e4d5a8', '#b4ad90', '#6c6878', '#3a3548', '#1b1824'];
+const LEVEL_COLORS = ['#f7f1e4', '#e7d7ae', '#b7aa90', '#6d6576', '#2c2836', '#121016'];
 const INK = '#f6efe2';
 const MUTED = '#b7aa9c';
+const GOLD = '#d4af55';
+const VIOLET = '#9b74e0';
 
 export function render(ctx: CanvasRenderingContext2D, game: GameState, frame: FrameInput): void {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  sky.addColorStop(0, '#24182c');
-  sky.addColorStop(1, '#100c14');
+  const sky = ctx.createLinearGradient(0, 0, VIEW_W, 0);
+  sky.addColorStop(0, '#3a2814');
+  sky.addColorStop(0.42, '#141018');
+  sky.addColorStop(1, '#1a0c22');
   ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const warm = ctx.createRadialGradient(160, 180, 20, 160, 220, 420);
+  warm.addColorStop(0, 'rgba(255, 196, 90, 0.16)');
+  warm.addColorStop(1, 'rgba(255, 196, 90, 0)');
+  ctx.fillStyle = warm;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const cold = ctx.createRadialGradient(1140, 200, 20, 1120, 240, 460);
+  cold.addColorStop(0, 'rgba(140, 70, 210, 0.2)');
+  cold.addColorStop(1, 'rgba(140, 70, 210, 0)');
+  ctx.fillStyle = cold;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
   if (game.phase === 'join') drawJoin(ctx, game, frame);
@@ -124,12 +137,12 @@ function drawStrategy(ctx: CanvasRenderingContext2D, game: GameState, frame: Fra
   drawSidePanel(ctx, 18, 104, 320, 548, 'light', game, frame.light, turn === 'light');
   drawSidePanel(ctx, VIEW_W - 338, 104, 320, 548, 'dark', game, frame.dark, turn === 'dark');
 
+  drawTableFrame(ctx, ox, oy, board);
   for (let y = 0; y < 9; y++) {
     for (let x = 0; x < 9; x++) {
       const level = squareLuminance(x, y, game.board.luminance.level);
-      const px = ox + x * cell;
-      const py = oy + y * cell;
-      roundBox(ctx, px + 3, py + 3, cell - 6, cell - 6, LEVEL_COLORS[level] ?? '#333', null);
+      drawTile(ctx, ox + x * cell, oy + y * cell, cell, level, x * 17 + y * 31);
+      if (isPowerPoint(x, y)) drawPowerGlow(ctx, ox + x * cell, oy + y * cell, cell, game.time);
     }
   }
 
@@ -196,8 +209,8 @@ function drawSidePanel(
   input: SideInput,
   active: boolean,
 ): void {
-  const color = side === 'light' ? '#e8c872' : '#c7b0ff';
-  roundBox(ctx, x, y, w, h, 'rgba(16, 10, 20, 0.72)', active ? color : 'rgba(255,255,255,0.08)');
+  const color = side === 'light' ? GOLD : VIOLET;
+  roundBox(ctx, x, y, w, h, side === 'light' ? 'rgba(28, 20, 12, 0.82)' : 'rgba(16, 10, 22, 0.86)', active ? color : 'rgba(255,255,255,0.08)');
   ctx.textAlign = 'left';
   ctx.fillStyle = color;
   ctx.font = `600 28px ${SERIF}`;
@@ -277,7 +290,7 @@ function drawBoardPiece(
   ctx.beginPath();
   ctx.ellipse(0, 20 - bob, 18, 7, 0, 0, Math.PI * 2);
   ctx.fill();
-  const size = 52 * UNITS[piece.type].drawScale;
+  const size = 58 * UNITS[piece.type].drawScale;
   drawUnit(ctx, piece.type, piece.side, size, pose);
   const max = UNITS[piece.type].hp;
   if (piece.hp < max) {
@@ -294,36 +307,16 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
   ctx.save();
   if (mag > 0) ctx.translate(Math.sin(game.time * 42) * mag, Math.cos(game.time * 37) * mag * 0.65);
 
-  const floor = LEVEL_COLORS[combat.groundLevel] ?? '#333';
-  roundBox(ctx, ARENA.x - 8, ARENA.y - 8, ARENA.w + 16, ARENA.h + 16, '#1a140e', '#e8c872');
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
-  ctx.clip();
-  ctx.fillStyle = floor;
-  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
-  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-  ctx.lineWidth = 1;
-  for (let x = ARENA.x; x < ARENA.x + ARENA.w; x += 46) {
-    ctx.beginPath();
-    ctx.moveTo(x, ARENA.y);
-    ctx.lineTo(x, ARENA.y + ARENA.h);
-    ctx.stroke();
-  }
-  for (let y = ARENA.y; y < ARENA.y + ARENA.h; y += 46) {
-    ctx.beginPath();
-    ctx.moveTo(ARENA.x, y);
-    ctx.lineTo(ARENA.x + ARENA.w, y);
-    ctx.stroke();
-  }
+  drawArenaFloor(ctx, combat);
   if (combat.power) {
-    ctx.strokeStyle = 'rgba(226, 54, 68, 0.45)';
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 214, 120, 0.55)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(ARENA.x + ARENA.w / 2, ARENA.y + ARENA.h / 2, 70, 0, Math.PI * 2);
+    ctx.arc(ARENA.x + ARENA.w / 2, ARENA.y + ARENA.h / 2, 78, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
   }
-  ctx.restore();
 
   combat.obstacles.forEach((obstacle, index) => {
     if (obstacle.kind === 'rock') drawRock(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, obstacle.hp < obstacle.maxHp, index);
@@ -444,13 +437,25 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
 function drawLife(ctx: CanvasRenderingContext2D, x: number, y: number, fighter: CombatState['fighters'][number], left: boolean): void {
   const h = 420;
   const frac = fighter.maxHp > 0 ? fighter.hp / fighter.maxHp : 0;
-  ctx.fillStyle = '#140e12';
+  const trim = fighter.side === 'light' ? GOLD : VIOLET;
+  ctx.fillStyle = '#0c0a10';
+  ctx.fillRect(x - 3, y - 8, 24, h + 16);
+  ctx.strokeStyle = trim;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - 3.5, y - 8.5, 25, h + 17);
+  ctx.fillStyle = '#16121a';
   ctx.fillRect(x, y, 18, h);
-  ctx.fillStyle = fighter.side === 'light' ? '#f0d48a' : '#b89cff';
   const fill = h * Math.max(0, frac);
+  const life = ctx.createLinearGradient(x, y + h, x, y);
+  if (fighter.side === 'light') {
+    life.addColorStop(0, '#8a6230');
+    life.addColorStop(1, '#ffe7a8');
+  } else {
+    life.addColorStop(0, '#4a2068');
+    life.addColorStop(1, '#e0b0ff');
+  }
+  ctx.fillStyle = life;
   ctx.fillRect(x, y + (h - fill), 18, fill);
-  ctx.strokeStyle = '#e8dcc4';
-  ctx.strokeRect(x + 0.5, y + 0.5, 17, h - 1);
   ctx.save();
   ctx.translate(left ? x + 28 : x - 8, y + h / 2);
   ctx.rotate(-Math.PI / 2);
@@ -475,61 +480,72 @@ function drawProjectile(ctx: CanvasRenderingContext2D, shot: Projectile): void {
   ctx.save();
   ctx.translate(shot.x, shot.y);
   ctx.rotate(Math.atan2(shot.vy, shot.vx));
+  ctx.shadowBlur = 12;
   if (shot.shot === 'boulder') {
-    ctx.fillStyle = '#8d8278';
+    ctx.shadowColor = 'rgba(80, 60, 40, 0.6)';
+    const rock = ctx.createRadialGradient(-3, -3, 2, 0, 0, shot.radius);
+    rock.addColorStop(0, '#d8cbb8');
+    rock.addColorStop(1, '#5c5348');
+    ctx.fillStyle = rock;
     ctx.beginPath();
     ctx.arc(0, 0, shot.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#3e3834';
+    ctx.strokeStyle = '#2a241e';
     ctx.stroke();
   } else if (shot.shot === 'arrow' || shot.shot === 'spear') {
-    ctx.strokeStyle = '#f4efe4';
+    ctx.shadowColor = '#ffe7a8';
+    ctx.strokeStyle = '#fff6e4';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(-10, 0);
+    ctx.moveTo(-12, 0);
     ctx.lineTo(10, 0);
     ctx.stroke();
-    ctx.fillStyle = '#e8c872';
+    ctx.fillStyle = '#f0d48a';
     ctx.beginPath();
-    ctx.moveTo(12, 0);
+    ctx.moveTo(14, 0);
     ctx.lineTo(6, -4);
     ctx.lineTo(6, 4);
     ctx.fill();
   } else if (shot.shot === 'fire' || shot.shot === 'breath') {
-    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, shot.radius + 4);
-    g.addColorStop(0, '#fff1c4');
-    g.addColorStop(0.5, '#ff8a2a');
-    g.addColorStop(1, 'rgba(180, 40, 10, 0)');
+    ctx.shadowColor = '#ff8a2a';
+    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, shot.radius + 6);
+    g.addColorStop(0, '#fff6d0');
+    g.addColorStop(0.45, '#ff8a2a');
+    g.addColorStop(1, 'rgba(120, 20, 40, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, shot.radius + 4, 0, Math.PI * 2);
+    ctx.arc(0, 0, shot.radius + 6, 0, Math.PI * 2);
     ctx.fill();
   } else if (shot.shot === 'lightning') {
-    ctx.strokeStyle = '#d7c6ff';
-    ctx.lineWidth = 2;
+    ctx.shadowColor = '#c9a6ff';
+    ctx.strokeStyle = '#f0e6ff';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-12, 2);
-    ctx.lineTo(-4, -4);
-    ctx.lineTo(2, 3);
-    ctx.lineTo(12, -3);
+    ctx.moveTo(-14, 2);
+    ctx.lineTo(-4, -5);
+    ctx.lineTo(3, 4);
+    ctx.lineTo(14, -3);
     ctx.stroke();
   } else if (shot.shot === 'wind') {
-    ctx.strokeStyle = '#bff6ff';
+    ctx.shadowColor = '#9fe8ff';
+    ctx.strokeStyle = '#e7fbff';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, shot.radius * 0.7, 0.2, 4);
+    ctx.arc(0, 0, shot.radius * 0.75, 0.2, 4.2);
     ctx.stroke();
   } else if (shot.shot === 'quill') {
-    ctx.strokeStyle = '#e7c08a';
+    ctx.shadowColor = '#c9a0ff';
+    ctx.strokeStyle = '#f0d8ff';
     ctx.lineWidth = 2;
     for (const dy of [-4, 0, 4]) {
       ctx.beginPath();
       ctx.moveTo(-8, dy);
-      ctx.lineTo(8, dy);
+      ctx.lineTo(9, dy);
       ctx.stroke();
     }
   } else {
-    ctx.fillStyle = '#fff6c8';
+    ctx.shadowColor = '#fff1b0';
+    ctx.fillStyle = '#fff8dc';
     ctx.beginPath();
     ctx.arc(0, 0, Math.max(3, shot.radius), 0, Math.PI * 2);
     ctx.fill();
@@ -541,25 +557,36 @@ function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
   const cx = x + w / 2;
   const cy = y + h / 2;
   ctx.beginPath();
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2 - 0.5;
-    const j = 0.78 + ((seed * 13 + k * 7) % 5) / 20;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 - 0.4;
+    const j = 0.74 + ((seed * 13 + k * 7) % 6) / 22;
     const px = cx + Math.cos(a) * (w / 2) * j;
     const py = cy + Math.sin(a) * (h / 2) * j;
     if (k === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fillStyle = cracked ? '#6a6158' : '#8e857c';
+  const stone = ctx.createRadialGradient(cx - w * 0.18, cy - h * 0.22, 4, cx, cy, Math.max(w, h) * 0.6);
+  stone.addColorStop(0, cracked ? '#8a7d70' : '#b7aa9a');
+  stone.addColorStop(1, cracked ? '#3e3832' : '#5c534c');
+  ctx.fillStyle = stone;
   ctx.fill();
-  ctx.strokeStyle = '#3c342e';
+  ctx.strokeStyle = '#241e1a';
   ctx.lineWidth = 2;
   ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 236, 210, 0.28)';
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.22, cy - h * 0.08);
+  ctx.quadraticCurveTo(cx - w * 0.05, cy - h * 0.28, cx + w * 0.16, cy - h * 0.12);
+  ctx.stroke();
   if (cracked) {
+    ctx.strokeStyle = '#1a1410';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx - w * 0.2, cy - h * 0.1);
-    ctx.lineTo(cx + w * 0.05, cy + h * 0.2);
-    ctx.lineTo(cx + w * 0.22, cy + h * 0.02);
+    ctx.moveTo(cx - w * 0.22, cy - h * 0.16);
+    ctx.lineTo(cx - w * 0.02, cy + h * 0.08);
+    ctx.lineTo(cx + w * 0.18, cy - h * 0.04);
+    ctx.lineTo(cx + w * 0.08, cy + h * 0.24);
     ctx.stroke();
   }
 }
@@ -567,11 +594,27 @@ function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 function drawBush(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, hurt: boolean): void {
   const cx = x + w / 2;
   const cy = y + h / 2;
-  ctx.fillStyle = hurt ? '#245c32' : '#2f7a40';
+  ctx.fillStyle = hurt ? '#2c1c1a' : '#241416';
   ctx.beginPath();
-  ctx.arc(cx - w * 0.18, cy + 2, h * 0.38, 0, Math.PI * 2);
-  ctx.arc(cx + w * 0.18, cy + 2, h * 0.36, 0, Math.PI * 2);
-  ctx.arc(cx, cy - h * 0.12, h * 0.42, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + h * 0.12, w * 0.38, h * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = hurt ? '#5a3830' : '#6a4038';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    const x0 = cx - w * 0.28 + i * (w * 0.11);
+    ctx.beginPath();
+    ctx.moveTo(x0, cy + h * 0.16);
+    ctx.lineTo(x0 + (i % 2 === 0 ? -5 : 6), cy - h * 0.28);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x0 + 2, cy - h * 0.08);
+    ctx.lineTo(x0 + 8, cy - h * 0.16);
+    ctx.stroke();
+  }
+  ctx.fillStyle = hurt ? '#4a2828' : '#6a3044';
+  ctx.beginPath();
+  ctx.arc(cx - 6, cy + 2, 3.5, 0, Math.PI * 2);
+  ctx.arc(cx + 7, cy + 4, 3, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -680,13 +723,131 @@ function victoryDetail(game: GameState): string {
   return 'The enemy army is gone.';
 }
 
+function drawPowerGlow(ctx: CanvasRenderingContext2D, x: number, y: number, cell: number, time: number): void {
+  const pulse = 0.45 + 0.55 * Math.sin(time * 3.2);
+  const cx = x + cell / 2;
+  const cy = y + cell / 2;
+  const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, cell * 0.48);
+  glow.addColorStop(0, `rgba(255, 214, 120, ${0.28 + pulse * 0.22})`);
+  glow.addColorStop(1, 'rgba(255, 214, 120, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x, y, cell, cell);
+}
+
 function drawPowerGem(ctx: CanvasRenderingContext2D, x: number, y: number, cell: number, time: number): void {
-  const pulse = 0.65 + 0.35 * Math.sin(time * 4);
+  const pulse = 0.6 + 0.4 * Math.sin(time * 3.4);
   ctx.save();
-  ctx.translate(x + cell - 12, y + 12);
+  ctx.translate(x + cell - 11, y + 11);
+  ctx.shadowColor = 'rgba(255, 206, 110, 0.9)';
+  ctx.shadowBlur = 8 + pulse * 6;
   ctx.rotate(Math.PI / 4);
-  ctx.fillStyle = `rgba(214, 48, 62, ${pulse})`;
-  ctx.fillRect(-5, -5, 10, 10);
+  ctx.fillStyle = `rgba(255, 226, 150, ${0.8 + pulse * 0.2})`;
+  ctx.fillRect(-4.5, -4.5, 9, 9);
+  ctx.restore();
+}
+
+function drawTile(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, level: number, seed: number): void {
+  const base = LEVEL_COLORS[level] ?? '#333';
+  const light = level <= 2;
+  ctx.fillStyle = '#0c0a0e';
+  ctx.fillRect(x, y, size, size);
+  const inset = 2;
+  const g = ctx.createLinearGradient(x, y, x + size, y + size);
+  g.addColorStop(0, light ? '#fffaf0' : '#3a3444');
+  g.addColorStop(0.45, base);
+  g.addColorStop(1, light ? '#cbb892' : '#0a090e');
+  ctx.fillStyle = g;
+  ctx.fillRect(x + inset, y + inset, size - inset * 2, size - inset * 2);
+  ctx.strokeStyle = light ? 'rgba(255, 248, 230, 0.55)' : 'rgba(180, 160, 210, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const wobble = ((seed * 13) % 7) - 3;
+  ctx.moveTo(x + 8, y + 18 + wobble);
+  ctx.quadraticCurveTo(x + size * 0.45, y + 10 - wobble, x + size - 10, y + 26 + wobble);
+  ctx.stroke();
+  ctx.strokeStyle = light ? 'rgba(120, 90, 40, 0.18)' : 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.moveTo(x + 12, y + size - 16);
+  ctx.quadraticCurveTo(x + size * 0.5, y + size - 8 + wobble, x + size - 8, y + size - 20);
+  ctx.stroke();
+  ctx.strokeStyle = light ? 'rgba(90, 64, 28, 0.35)' : 'rgba(212, 175, 85, 0.16)';
+  ctx.strokeRect(x + inset + 0.5, y + inset + 0.5, size - inset * 2 - 1, size - inset * 2 - 1);
+}
+
+function drawTableFrame(ctx: CanvasRenderingContext2D, ox: number, oy: number, board: number): void {
+  const pad = 16;
+  ctx.fillStyle = '#1a120c';
+  ctx.fillRect(ox - pad, oy - pad, board + pad * 2, board + pad * 2);
+  const rim = ctx.createLinearGradient(ox - pad, oy, ox + board + pad, oy);
+  rim.addColorStop(0, '#f0d48a');
+  rim.addColorStop(0.5, '#8a6230');
+  rim.addColorStop(1, '#6a48a0');
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 5;
+  ctx.strokeRect(ox - pad + 3, oy - pad + 3, board + pad * 2 - 6, board + pad * 2 - 6);
+  ctx.strokeStyle = 'rgba(255, 236, 190, 0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(ox - 6, oy - 6, board + 12, board + 12);
+  const corners: [number, number][] = [
+    [ox - pad, oy - pad],
+    [ox + board + pad, oy - pad],
+    [ox - pad, oy + board + pad],
+    [ox + board + pad, oy + board + pad],
+  ];
+  for (const [cx, cy] of corners) {
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawArenaFloor(ctx: CanvasRenderingContext2D, combat: CombatState): void {
+  const level = combat.groundLevel;
+  const base = LEVEL_COLORS[level] ?? '#333';
+  ctx.fillStyle = '#120e0c';
+  ctx.fillRect(ARENA.x - 10, ARENA.y - 10, ARENA.w + 20, ARENA.h + 20);
+  ctx.strokeStyle = level <= 2 ? GOLD : VIOLET;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(ARENA.x - 8, ARENA.y - 8, ARENA.w + 16, ARENA.h + 16);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  ctx.clip();
+  const wash = ctx.createLinearGradient(ARENA.x, ARENA.y, ARENA.x + ARENA.w, ARENA.y + ARENA.h);
+  wash.addColorStop(0, base);
+  wash.addColorStop(1, level <= 2 ? '#c8b48a' : '#1a1420');
+  ctx.fillStyle = wash;
+  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  const slab = 72;
+  for (let y = ARENA.y, row = 0; y < ARENA.y + ARENA.h; y += slab, row++) {
+    for (let x = ARENA.x + (row % 2) * 28, col = 0; x < ARENA.x + ARENA.w; x += slab, col++) {
+      const shade = ((row * 3 + col * 5) % 4) * 0.04;
+      ctx.fillStyle = level <= 2 ? `rgba(255, 244, 220, ${0.08 + shade})` : `rgba(20, 14, 28, ${0.12 + shade})`;
+      ctx.fillRect(x + 2, y + 2, slab - 6, slab - 6);
+      ctx.strokeStyle = level <= 2 ? 'rgba(90, 64, 28, 0.28)' : 'rgba(190, 160, 220, 0.16)';
+      ctx.strokeRect(x + 2.5, y + 2.5, slab - 7, slab - 7);
+    }
+  }
+  ctx.strokeStyle = level <= 2 ? 'rgba(70, 48, 24, 0.35)' : 'rgba(0, 0, 0, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(ARENA.x + 80, ARENA.y + 40);
+  ctx.quadraticCurveTo(ARENA.x + 240, ARENA.y + 90, ARENA.x + 180, ARENA.y + 180);
+  ctx.moveTo(ARENA.x + 700, ARENA.y + 300);
+  ctx.quadraticCurveTo(ARENA.x + 820, ARENA.y + 360, ARENA.x + 760, ARENA.y + 470);
+  ctx.stroke();
+  const shade = ctx.createRadialGradient(
+    ARENA.x + ARENA.w / 2,
+    ARENA.y + ARENA.h / 2,
+    80,
+    ARENA.x + ARENA.w / 2,
+    ARENA.y + ARENA.h / 2,
+    ARENA.w * 0.62,
+  );
+  shade.addColorStop(0, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.38)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
   ctx.restore();
 }
 

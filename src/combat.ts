@@ -569,6 +569,21 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
       if (shot.obstacleDamage > 0) {
         obstacle.hp -= shot.obstacleDamage;
         state.shake = Math.min(8, state.shake + 2);
+        const shattered = obstacle.hp <= 0;
+        const bits = shattered ? 10 : 4;
+        for (let i = 0; i < bits; i++) {
+          const ang = (i / bits) * Math.PI * 2 + shot.x * 0.01;
+          state.fx.push({
+            x: obstacle.x + obstacle.w / 2,
+            y: obstacle.y + obstacle.h / 2,
+            vx: Math.cos(ang) * (shattered ? 70 : 36),
+            vy: Math.sin(ang) * (shattered ? 54 : 28) - 20,
+            life: shattered ? 0.55 : 0.28,
+            max: shattered ? 0.55 : 0.28,
+            size: shattered ? 5 : 3,
+            color: obstacle.kind === 'rock' ? 'rgba(168, 150, 128, 0.9)' : 'rgba(92, 48, 42, 0.9)',
+          });
+        }
       }
       break;
     }
