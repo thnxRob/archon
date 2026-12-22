@@ -34,6 +34,15 @@ export interface Fighter {
   alive: boolean;
   bonus: number;
   drawScale: number;
+  vx: number;
+  vy: number;
+  /** Seconds of animation time, advanced while the fight is live. */
+  anim: number;
+  /** Gait phase. Advances faster while the icon is moving. */
+  stride: number;
+  /** 0 idle, 1 fully moving. Smoothed so poses ease in and out. */
+  moveBlend: number;
+  stepMark: number;
 }
 
 export interface Obstacle {
@@ -85,12 +94,24 @@ export interface Floater {
   max: number;
 }
 
+export interface Fx {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  color: string;
+}
+
 export interface CombatState {
   fighters: [Fighter, Fighter];
   obstacles: Obstacle[];
   projectiles: Projectile[];
   zones: Zone[];
   floaters: Floater[];
+  fx: Fx[];
   time: number;
   timeLimit: number;
   frozen: boolean;
@@ -145,6 +166,7 @@ export function createCombat(attacker: Piece, defender: Piece, cycleLevel: numbe
     projectiles: [],
     zones: [],
     floaters: [],
+    fx: [],
     time: 0,
     timeLimit: RULES.combatTimeLimit,
     frozen: false,
@@ -202,7 +224,36 @@ function makeFighter(
     alive: true,
     bonus,
     drawScale: mirror ? src.drawScale : UNITS[piece.type].drawScale,
+    vx: 0,
+    vy: 0,
+    anim: 0,
+    stride: 0,
+    moveBlend: 0,
+    stepMark: 0,
   };
+}
+
+function accelTau(speed: number): number {
+  if (speed < 120) return 0.34;
+  if (speed < 240) return 0.13;
+  return 0.07;
+}
+
+function turnRate(speed: number): number {
+  if (speed < 120) return 7;
+  if (speed < 240) return 12;
+  return 16;
+}
+
+function turnToward(facing: number, target: number, maxDelta: number): number {
+  const delta = angDiff(target, facing);
+  if (Math.abs(delta) <= maxDelta) return target;
+  return facing + Math.sign(delta) * maxDelta;
+}
+
+function approach(current: number, target: number, dt: number, tau: number): number {
+  const k = 1 - Math.exp(-dt / Math.max(0.001, tau));
+  return current + (target - current) * k;
 }
 
 function angDiff(a: number, b: number): number {
@@ -238,7 +289,61 @@ function blocked(state: CombatState, x: number, y: number, radius: number): bool
 
 function moveFighter(state: CombatState, fighter: Fighter, dx: number, dy: number): void {
   if (!blocked(state, fighter.x + dx, fighter.y, fighter.radius)) fighter.x += dx;
+  else fighter.vx = 0;
   if (!blocked(state, fighter.x, fighter.y + dy, fighter.radius)) fighter.y += dy;
+  else fighter.vy = 0;
+}
+
+function flyer(glyph: UnitId): boolean {
+  return glyph === 'phoenix' || glyph === 'dragon' || glyph === 'valkyrie' || glyph === 'djinni' || glyph === 'banshee';
+}
+
+function heavy(glyph: UnitId): boolean {
+  return glyph === 'golem' || glyph === 'troll';
+}
+
+function spawnFx(state: CombatState, fighter: Fighter): void {
+  const speed = Math.hypot(fighter.vx, fighter.vy);
+  if (speed < 24) return;
+  if (flyer(fighter.glyph) && state.fx.length < 90) {
+    const back = Math.atan2(fighter.vy, fighter.vx) + Math.PI;
+    state.fx.push({
+      x: fighter.x + Math.cos(back) * 16,
+      y: fighter.y + Math.sin(back) * 10,
+      vx: Math.cos(back) * 18,
+      vy: Math.sin(back) * 12 - 8,
+      life: 0.38,
+      max: 0.38,
+      size: fighter.glyph === 'phoenix' || fighter.glyph === 'dragon' ? 7 : 5,
+      color: fighter.glyph === 'phoenix' || fighter.glyph === 'dragon' ? 'rgba(255, 150, 60, 0.7)' : 'rgba(190, 230, 255, 0.55)',
+    });
+  }
+  if (heavy(fighter.glyph)) {
+    const mark = Math.floor(fighter.stride);
+    if (mark !== fighter.stepMark) {
+      fighter.stepMark = mark;
+      state.fx.push({
+        x: fighter.x + (mark % 2 === 0 ? -8 : 8),
+        y: fighter.y + 22,
+        vx: (mark % 2 === 0 ? -1 : 1) * 12,
+        vy: -10,
+        life: 0.45,
+        max: 0.45,
+        size: 6,
+        color: 'rgba(196, 176, 140, 0.55)',
+      });
+    }
+  }
+}
+
+function stepFx(state: CombatState, dt: number): void {
+  for (const bit of state.fx) {
+    bit.life -= dt;
+    bit.x += bit.vx * dt;
+    bit.y += bit.vy * dt;
+    bit.vy += 18 * dt;
+  }
+  state.fx = state.fx.filter((bit) => bit.life > 0);
 }
 
 function locked(state: CombatState, index: 0 | 1): boolean {
@@ -363,6 +468,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
   state.floaters = state.floaters.filter((floater) => floater.life > 0);
 
   if (state.frozen) {
+    stepFx(state, dt);
     state.ending -= dt;
     if (state.ending <= 0) state.finished = true;
     return;
@@ -380,7 +486,10 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
     fighter.swing = Math.max(0, fighter.swing - dt);
     const aim = aimAngle(input.moveX, input.moveY);
     const isLocked = locked(state, index);
-    if (!isLocked && aim !== null && (input.fireHeld || input.firePressed)) fighter.facing = aim;
+    if (!isLocked && aim !== null && input.firePressed) fighter.facing = aim;
+    else if (!isLocked && aim !== null && input.fireHeld) {
+      fighter.facing = turnToward(fighter.facing, aim, Math.max(16, turnRate(fighter.speed)) * dt);
+    }
     if (input.firePressed && fighter.cooldown <= 0.0001 && !isLocked && fighter.alive) {
       if (aim !== null) fighter.facing = aim;
       startAttack(state, index);
@@ -393,11 +502,30 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
     if (!fighter.alive) continue;
     const input = inputs[index];
     const freeze = input.fireHeld || locked(state, index);
-    if (freeze) continue;
+    const desiredX = freeze ? 0 : input.moveX * fighter.speed;
+    const desiredY = freeze ? 0 : input.moveY * fighter.speed;
+    const tau = freeze ? Math.min(0.08, accelTau(fighter.speed)) : accelTau(fighter.speed);
+    fighter.vx = approach(fighter.vx, desiredX, dt, tau);
+    fighter.vy = approach(fighter.vy, desiredY, dt, tau);
+    if (Math.hypot(fighter.vx, fighter.vy) < 2 && freeze) {
+      fighter.vx = 0;
+      fighter.vy = 0;
+    }
+    moveFighter(state, fighter, fighter.vx * dt, fighter.vy * dt);
     const aim = aimAngle(input.moveX, input.moveY);
-    if (aim !== null) fighter.facing = aim;
-    moveFighter(state, fighter, input.moveX * fighter.speed * dt, input.moveY * fighter.speed * dt);
+    if (!freeze && !input.fireHeld) {
+      const moving = Math.hypot(fighter.vx, fighter.vy);
+      if (aim !== null) fighter.facing = turnToward(fighter.facing, aim, turnRate(fighter.speed) * dt);
+      else if (moving > 18) fighter.facing = turnToward(fighter.facing, Math.atan2(fighter.vy, fighter.vx), turnRate(fighter.speed) * dt);
+    }
+    const pace = Math.hypot(fighter.vx, fighter.vy);
+    fighter.moveBlend = approach(fighter.moveBlend, pace > 16 ? 1 : 0, dt, 0.1);
+    const gait = fighter.speed < 120 ? 5.2 : fighter.speed < 240 ? 9 : 12;
+    fighter.stride += dt * gait * (0.25 + fighter.moveBlend);
+    fighter.anim += dt;
+    spawnFx(state, fighter);
   }
+  stepFx(state, dt);
 
   for (const zone of state.zones) {
     zone.age += dt;

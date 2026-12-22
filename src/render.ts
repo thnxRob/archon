@@ -9,7 +9,7 @@ import {
 import { legalMoves, powerPointsHeld, squareLuminance, type Piece } from './board';
 import { ARENA, zoneRadius, type CombatState, type Projectile } from './combat';
 import { mageAlive, pieceUnderCursor, type GameState } from './game';
-import { drawUnit } from './glyphs';
+import { drawUnit, type UnitPose } from './glyphs';
 import type { FrameInput, SideInput } from './input';
 
 export const VIEW_W = 1280;
@@ -141,7 +141,7 @@ function drawStrategy(ctx: CanvasRenderingContext2D, game: GameState, frame: Fra
   }
 
   for (const piece of game.board.pieces) {
-    drawBoardPiece(ctx, piece, ox + piece.x * cell + cell / 2, oy + piece.y * cell + cell / 2, game.selectedId === piece.id);
+    drawBoardPiece(ctx, piece, ox + piece.x * cell + cell / 2, oy + piece.y * cell + cell / 2, game.selectedId === piece.id, game.time);
   }
 
   for (const move of moves) {
@@ -251,15 +251,34 @@ function drawInspect(ctx: CanvasRenderingContext2D, game: GameState, x: number, 
   ctx.fillText(detail, VIEW_W / 2, 716);
 }
 
-function drawBoardPiece(ctx: CanvasRenderingContext2D, piece: Piece, cx: number, cy: number, selected: boolean): void {
+function boardPose(piece: Piece, time: number): UnitPose {
+  let hash = 0;
+  for (let i = 0; i < piece.id.length; i++) hash = (hash * 33 + piece.id.charCodeAt(i)) | 0;
+  const t = time + (hash % 40) / 10;
+  const flyer = piece.type === 'phoenix' || piece.type === 'dragon' || piece.type === 'valkyrie' || piece.type === 'djinni' || piece.type === 'banshee';
+  const heavy = piece.type === 'golem' || piece.type === 'troll';
+  return { t, stride: t * (heavy ? 2.2 : flyer ? 4 : 3.2), move: flyer ? 0.35 : heavy ? 0.2 : 0.15 };
+}
+
+function drawBoardPiece(
+  ctx: CanvasRenderingContext2D,
+  piece: Piece,
+  cx: number,
+  cy: number,
+  selected: boolean,
+  time: number,
+): void {
+  const pose = boardPose(piece, time);
+  const flyer = piece.type === 'phoenix' || piece.type === 'dragon' || piece.type === 'valkyrie' || piece.type === 'djinni' || piece.type === 'banshee';
+  const bob = flyer ? Math.sin(pose.t * 3.2) * 2.4 : Math.sin(pose.stride) * 0.8;
   ctx.save();
-  ctx.translate(cx, selected ? cy - 6 : cy);
+  ctx.translate(cx, (selected ? cy - 6 : cy) + bob);
   ctx.fillStyle = piece.side === 'light' ? 'rgba(232, 176, 64, 0.35)' : 'rgba(110, 80, 190, 0.4)';
   ctx.beginPath();
-  ctx.ellipse(0, 20, 18, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 20 - bob, 18, 7, 0, 0, Math.PI * 2);
   ctx.fill();
   const size = 52 * UNITS[piece.type].drawScale;
-  drawUnit(ctx, piece.type, piece.side, size);
+  drawUnit(ctx, piece.type, piece.side, size, pose);
   const max = UNITS[piece.type].hp;
   if (piece.hp < max) {
     ctx.fillStyle = '#2a1218';
@@ -324,6 +343,15 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
 
   for (const shot of combat.projectiles) drawProjectile(ctx, shot);
 
+  for (const bit of combat.fx) {
+    ctx.globalAlpha = Math.max(0, bit.life / bit.max);
+    ctx.fillStyle = bit.color;
+    ctx.beginPath();
+    ctx.arc(bit.x, bit.y, bit.size * (0.6 + bit.life / bit.max), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   for (const fighter of combat.fighters) {
     if (fighter.swing > 0) {
       ctx.beginPath();
@@ -332,17 +360,32 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
       ctx.arc(fighter.x, fighter.y, 52, fighter.facing - 0.75, fighter.facing + 0.75);
       ctx.stroke();
     }
+    const pose: UnitPose = { t: fighter.anim, stride: fighter.stride, move: fighter.moveBlend };
+    const flyer =
+      fighter.glyph === 'phoenix' ||
+      fighter.glyph === 'dragon' ||
+      fighter.glyph === 'valkyrie' ||
+      fighter.glyph === 'djinni' ||
+      fighter.glyph === 'banshee';
+    const heavy = fighter.glyph === 'golem' || fighter.glyph === 'troll';
+    const bob = flyer
+      ? Math.sin(fighter.anim * (fighter.glyph === 'phoenix' ? 7 : 4.5)) * (3 + fighter.moveBlend * 3)
+      : heavy
+        ? Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 3.2
+        : Math.sin(fighter.stride * 2) * fighter.moveBlend * 2.2;
+    const lean = Math.max(-0.18, Math.min(0.18, fighter.vx / Math.max(80, fighter.speed) * 0.16));
     ctx.save();
-    ctx.translate(fighter.x, fighter.y);
+    ctx.translate(fighter.x, fighter.y + bob);
+    ctx.rotate(lean);
     ctx.fillStyle = fighter.side === 'light' ? 'rgba(240, 208, 120, 0.28)' : 'rgba(170, 140, 255, 0.28)';
     ctx.beginPath();
     ctx.arc(0, 2, 26, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath();
-    ctx.ellipse(0, 20, 18, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 20 - bob, 18, 6, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale);
+    drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
     if (fighter.hitFlash > 0) {
       ctx.globalAlpha = Math.min(0.7, fighter.hitFlash * 4);
       ctx.fillStyle = '#fff';
