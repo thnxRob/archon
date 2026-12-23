@@ -34,6 +34,8 @@ export interface Fighter {
   alive: boolean;
   bonus: number;
   drawScale: number;
+  /** True when this fighter is the Shapeshifter wearing another icon's form. */
+  mimic: boolean;
   vx: number;
   vy: number;
   /** Seconds of animation time, advanced while the fight is live. */
@@ -224,6 +226,7 @@ function makeFighter(
     alive: true,
     bonus,
     drawScale: mirror ? src.drawScale : UNITS[piece.type].drawScale,
+    mimic: mirror,
     vx: 0,
     vy: 0,
     anim: 0,
@@ -295,7 +298,14 @@ function moveFighter(state: CombatState, fighter: Fighter, dx: number, dy: numbe
 }
 
 function flyer(glyph: UnitId): boolean {
-  return glyph === 'phoenix' || glyph === 'dragon' || glyph === 'valkyrie' || glyph === 'djinni' || glyph === 'banshee';
+  return (
+    glyph === 'phoenix' ||
+    glyph === 'dragon' ||
+    glyph === 'valkyrie' ||
+    glyph === 'djinni' ||
+    glyph === 'banshee' ||
+    glyph === 'manticore'
+  );
 }
 
 function heavy(glyph: UnitId): boolean {
@@ -315,7 +325,12 @@ function spawnFx(state: CombatState, fighter: Fighter): void {
       life: 0.38,
       max: 0.38,
       size: fighter.glyph === 'phoenix' || fighter.glyph === 'dragon' ? 7 : 5,
-      color: fighter.glyph === 'phoenix' || fighter.glyph === 'dragon' ? 'rgba(255, 150, 60, 0.7)' : 'rgba(190, 230, 255, 0.55)',
+      color:
+        fighter.glyph === 'phoenix' || fighter.glyph === 'dragon'
+          ? 'rgba(255, 150, 60, 0.7)'
+          : fighter.side === 'dark'
+            ? 'rgba(176, 120, 230, 0.6)'
+            : 'rgba(190, 230, 255, 0.55)',
     });
   }
   if (heavy(fighter.glyph)) {

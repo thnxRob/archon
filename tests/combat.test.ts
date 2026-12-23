@@ -129,6 +129,8 @@ describe('combat', () => {
     expect(fight.fighters[0].attack.damage).toBe(UNITS.knight.attack.damage);
     expect(fight.fighters[0].speed).toBe(UNITS.knight.arenaSpeed);
     expect(fight.fighters[0].glyph).toBe('knight');
+    expect(fight.fighters[0].mimic).toBe(true);
+    expect(fight.fighters[1].mimic).toBe(false);
     expect(fight.fighters[0].maxHp).toBe(UNITS.knight.hp + 7);
     expect(fight.fighters[1].maxHp).toBe(5);
     expect(fight.groundLevel).toBe(5);

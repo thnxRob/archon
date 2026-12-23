@@ -7,9 +7,39 @@ const FILES = [
   'golem',
   'dragon',
   'troll',
+  'wizard',
+  'unicorn',
+  'djinni',
+  'valkyrie',
+  'archer',
+  'sorceress',
+  'shapeshifter',
+  'manticore',
+  'banshee',
+  'basilisk',
+  'goblin',
   'rock',
   'bush',
 ] as const;
+
+const SPRITES = new Set<string>([
+  'phoenix',
+  'knight',
+  'golem',
+  'dragon',
+  'troll',
+  'wizard',
+  'unicorn',
+  'djinni',
+  'valkyrie',
+  'archer',
+  'sorceress',
+  'shapeshifter',
+  'manticore',
+  'banshee',
+  'basilisk',
+  'goblin',
+]);
 
 export type PaintedAsset = (typeof FILES)[number];
 
@@ -46,8 +76,6 @@ export function paintedAssetsReady(): boolean {
 }
 
 export function spriteFor(glyph: string): HTMLImageElement | null {
-  if (glyph === 'phoenix' || glyph === 'knight' || glyph === 'golem' || glyph === 'dragon' || glyph === 'troll') {
-    return paintedImage(glyph);
-  }
-  return null;
+  if (!SPRITES.has(glyph)) return null;
+  return paintedImage(glyph as PaintedAsset);
 }

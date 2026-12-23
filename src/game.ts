@@ -325,10 +325,10 @@ export function mageAlive(board: BoardState, side: Side): boolean {
   return board.pieces.some((piece) => piece.side === side && piece.type === type);
 }
 
-/** A still combat frame: Golem has already cracked a rock and has a second boulder in the air. */
+/** A still combat frame: the Wizard has a fireball in the air, with rocks and bushes on the floor. */
 export function loadShowcaseCombat(game: GameState): void {
-  const light = game.board.pieces.find((piece) => piece.type === 'golem');
-  const dark = game.board.pieces.find((piece) => piece.type === 'troll');
+  const light = game.board.pieces.find((piece) => piece.type === 'wizard');
+  const dark = game.board.pieces.find((piece) => piece.type === 'sorceress');
   if (!light || !dark) return;
   game.phase = 'combat';
   game.join.light = true;
@@ -343,10 +343,10 @@ export function loadShowcaseCombat(game: GameState): void {
   };
   game.combat = createCombat(light, dark, game.board.luminance.level, 4, 2);
   const idle: CombatStick = { moveX: 0, moveY: 0, fireHeld: false, firePressed: false };
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 28; i++) {
     stepCombat(
       game.combat,
-      { moveX: 0, moveY: 0, fireHeld: true, firePressed: i === 0 || i === 100 },
+      { moveX: 0, moveY: 0, fireHeld: i < 8, firePressed: i === 0 },
       idle,
       1 / 60,
     );
