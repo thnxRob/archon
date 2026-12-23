@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { loadPaintedAssets, paintedAssetsReady } from './assets';
 import { createGame, loadShowcaseCombat, updateGame } from './game';
 import { InputController, type PadSnapshot } from './input';
 import { VIEW_H, VIEW_W, render } from './render';
@@ -14,6 +15,7 @@ const keys = new Set<string>();
 const queued = new Set<string>();
 const input = new InputController();
 const game = createGame();
+loadPaintedAssets();
 
 const BLOCKED = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace']);
 
@@ -87,6 +89,7 @@ if (import.meta.env.DEV) {
     __archon: {
       game,
       loadShowcaseCombat: () => loadShowcaseCombat(game),
+      paintedAssetsReady,
     },
   });
 }

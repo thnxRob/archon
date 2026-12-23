@@ -9,6 +9,7 @@ import {
 import { legalMoves, powerPointsHeld, squareLuminance, type Piece } from './board';
 import { ARENA, zoneRadius, type CombatState, type Projectile } from './combat';
 import { mageAlive, pieceUnderCursor, type GameState } from './game';
+import { paintedImage, spriteFor } from './assets';
 import { drawUnit, type UnitPose } from './glyphs';
 import type { FrameInput, SideInput } from './input';
 
@@ -285,13 +286,19 @@ function drawBoardPiece(
   const flyer = piece.type === 'phoenix' || piece.type === 'dragon' || piece.type === 'valkyrie' || piece.type === 'djinni' || piece.type === 'banshee';
   const bob = flyer ? Math.sin(pose.t * 3.2) * 2.4 : Math.sin(pose.stride) * 0.8;
   ctx.save();
-  ctx.translate(cx, (selected ? cy - 6 : cy) + bob);
-  ctx.fillStyle = piece.side === 'light' ? 'rgba(232, 176, 64, 0.35)' : 'rgba(110, 80, 190, 0.4)';
-  ctx.beginPath();
-  ctx.ellipse(0, 20 - bob, 18, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const size = 58 * UNITS[piece.type].drawScale;
-  drawUnit(ctx, piece.type, piece.side, size, pose);
+  ctx.translate(cx, selected ? cy - 6 : cy);
+  drawGroundShadow(ctx, 20, 16, 6, flyer ? 0.28 : 0.42);
+  drawSideAura(ctx, piece.side, 22);
+  ctx.translate(0, bob);
+  const sprite = spriteFor(piece.type);
+  if (sprite) {
+    const size = 60 * UNITS[piece.type].drawScale;
+    const faceLeft = piece.side === 'dark';
+    drawPaintedSprite(ctx, sprite, size, faceLeft, 1, 1);
+  } else {
+    const size = 58 * UNITS[piece.type].drawScale;
+    drawUnit(ctx, piece.type, piece.side, size, pose);
+  }
   const max = UNITS[piece.type].hp;
   if (piece.hp < max) {
     ctx.fillStyle = '#2a1218';
@@ -319,8 +326,9 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
   }
 
   combat.obstacles.forEach((obstacle, index) => {
-    if (obstacle.kind === 'rock') drawRock(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, obstacle.hp < obstacle.maxHp, index);
-    else drawBush(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, obstacle.hp < obstacle.maxHp);
+    const damage = 1 - obstacle.hp / obstacle.maxHp;
+    if (obstacle.kind === 'rock') drawRock(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, damage, index);
+    else drawBush(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, damage);
   });
 
   for (const zone of combat.zones) {
@@ -362,23 +370,27 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
       fighter.glyph === 'banshee';
     const heavy = fighter.glyph === 'golem' || fighter.glyph === 'troll';
     const bob = flyer
-      ? Math.sin(fighter.anim * (fighter.glyph === 'phoenix' ? 7 : 4.5)) * (3 + fighter.moveBlend * 3)
+      ? Math.sin(fighter.anim * (fighter.glyph === 'phoenix' ? 7 : 4.5)) * (4 + fighter.moveBlend * 4)
       : heavy
-        ? Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 3.2
-        : Math.sin(fighter.stride * 2) * fighter.moveBlend * 2.2;
-    const lean = Math.max(-0.18, Math.min(0.18, fighter.vx / Math.max(80, fighter.speed) * 0.16));
+        ? Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 4.5
+        : Math.sin(fighter.stride * 2) * fighter.moveBlend * 2.4;
+    const lean = Math.max(-0.22, Math.min(0.22, fighter.vx / Math.max(80, fighter.speed) * 0.2));
+    const squash = heavy ? 1 + Math.sin(fighter.stride) * fighter.moveBlend * 0.06 : 1;
+    const stretch = heavy ? 1 - Math.sin(fighter.stride) * fighter.moveBlend * 0.05 : 1;
+    const lunge = fighter.swing > 0 ? Math.cos(fighter.facing) * 8 : 0;
     ctx.save();
-    ctx.translate(fighter.x, fighter.y + bob);
+    ctx.translate(fighter.x, fighter.y);
+    drawGroundShadow(ctx, flyer ? 28 - bob * 0.4 : 24, flyer ? 18 : 20, flyer ? 6 : 7, flyer ? 0.32 : 0.48);
+    drawSideAura(ctx, fighter.side, fighter.glyph === 'knight' ? 30 + Math.sin(fighter.anim * 8) * 3 : 28);
+    ctx.translate(lunge, bob);
     ctx.rotate(lean);
-    ctx.fillStyle = fighter.side === 'light' ? 'rgba(240, 208, 120, 0.28)' : 'rgba(170, 140, 255, 0.28)';
-    ctx.beginPath();
-    ctx.arc(0, 2, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, 20 - bob, 18, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+    const sprite = spriteFor(fighter.glyph);
+    if (sprite) {
+      const size = 118 * fighter.drawScale;
+      drawPaintedSprite(ctx, sprite, size, Math.cos(fighter.facing) < 0, squash, stretch);
+    } else {
+      drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+    }
     if (fighter.hitFlash > 0) {
       ctx.globalAlpha = Math.min(0.7, fighter.hitFlash * 4);
       ctx.fillStyle = '#fff';
@@ -553,7 +565,33 @@ function drawProjectile(ctx: CanvasRenderingContext2D, shot: Projectile): void {
   ctx.restore();
 }
 
-function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cracked: boolean, seed: number): void {
+function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, damage: number, seed: number): void {
+  const image = paintedImage('rock');
+  if (image) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const size = Math.max(w, h) * 1.35;
+    ctx.save();
+    ctx.drawImage(image, cx - size / 2, cy - size / 2, size, size);
+    if (damage > 0) {
+      ctx.globalAlpha = Math.min(0.55, damage * 0.7);
+      ctx.fillStyle = '#3a100c';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.42, h * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(255, 90, 60, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - w * 0.2, cy - h * 0.15);
+      ctx.lineTo(cx + w * 0.05, cy + h * 0.1);
+      ctx.lineTo(cx + w * 0.22, cy - h * 0.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  const cracked = damage > 0;
   const cx = x + w / 2;
   const cy = y + h / 2;
   ctx.beginPath();
@@ -591,7 +629,19 @@ function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
   }
 }
 
-function drawBush(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, hurt: boolean): void {
+function drawBush(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, damage: number): void {
+  const image = paintedImage('bush');
+  if (image) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const size = Math.max(w, h) * 1.45;
+    ctx.save();
+    if (damage > 0) ctx.globalAlpha = 1 - damage * 0.35;
+    ctx.drawImage(image, cx - size / 2, cy - size / 2, size, size);
+    ctx.restore();
+    return;
+  }
+  const hurt = damage > 0;
   const cx = x + w / 2;
   const cy = y + h / 2;
   ctx.fillStyle = hurt ? '#2c1c1a' : '#241416';
@@ -746,7 +796,62 @@ function drawPowerGem(ctx: CanvasRenderingContext2D, x: number, y: number, cell:
   ctx.restore();
 }
 
+function drawPaintedSprite(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  size: number,
+  faceLeft: boolean,
+  scaleX: number,
+  scaleY: number,
+): void {
+  ctx.save();
+  ctx.scale((faceLeft ? -1 : 1) * scaleX, scaleY);
+  ctx.drawImage(image, -size / 2, -size / 2, size, size);
+  ctx.restore();
+}
+
+function drawGroundShadow(ctx: CanvasRenderingContext2D, y: number, rx: number, ry: number, alpha: number): void {
+  ctx.save();
+  ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+  ctx.beginPath();
+  ctx.ellipse(0, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSideAura(ctx: CanvasRenderingContext2D, side: 'light' | 'dark', radius: number): void {
+  const glow = ctx.createRadialGradient(0, 6, 4, 0, 8, radius);
+  if (side === 'light') {
+    glow.addColorStop(0, 'rgba(255, 214, 120, 0.34)');
+    glow.addColorStop(1, 'rgba(255, 214, 120, 0)');
+  } else {
+    glow.addColorStop(0, 'rgba(196, 64, 92, 0.28)');
+    glow.addColorStop(0.55, 'rgba(120, 60, 180, 0.16)');
+    glow.addColorStop(1, 'rgba(80, 30, 120, 0)');
+  }
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 4, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawTile(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, level: number, seed: number): void {
+  const lightTile = paintedImage('tile-light');
+  const darkTile = paintedImage('tile-dark');
+  if (lightTile && darkTile) {
+    const lightAmount = 1 - Math.max(0, Math.min(5, level)) / 5;
+    ctx.drawImage(darkTile, x, y, size, size);
+    if (lightAmount > 0) {
+      ctx.save();
+      ctx.globalAlpha = lightAmount;
+      ctx.drawImage(lightTile, x, y, size, size);
+      ctx.restore();
+    }
+    ctx.strokeStyle = 'rgba(20, 12, 8, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+    return;
+  }
   const base = LEVEL_COLORS[level] ?? '#333';
   const light = level <= 2;
   ctx.fillStyle = '#0c0a0e';
@@ -805,6 +910,38 @@ function drawTableFrame(ctx: CanvasRenderingContext2D, ox: number, oy: number, b
 function drawArenaFloor(ctx: CanvasRenderingContext2D, combat: CombatState): void {
   const level = combat.groundLevel;
   const base = LEVEL_COLORS[level] ?? '#333';
+  const painted = paintedImage('arena-bg');
+  if (painted) {
+    ctx.drawImage(painted, ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+    ctx.clip();
+    if (level <= 2) {
+      ctx.fillStyle = `rgba(255, 206, 120, ${0.16 - level * 0.04})`;
+      ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+    } else {
+      ctx.fillStyle = `rgba(12, 6, 18, ${0.12 + (level - 3) * 0.1})`;
+      ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+    }
+    const vignette = ctx.createRadialGradient(
+      ARENA.x + ARENA.w / 2,
+      ARENA.y + ARENA.h / 2,
+      120,
+      ARENA.x + ARENA.w / 2,
+      ARENA.y + ARENA.h / 2,
+      ARENA.w * 0.62,
+    );
+    vignette.addColorStop(0, 'rgba(0,0,0,0)');
+    vignette.addColorStop(1, level >= 3 ? 'rgba(8, 2, 14, 0.55)' : 'rgba(40, 22, 8, 0.28)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+    ctx.restore();
+    ctx.strokeStyle = level <= 2 ? GOLD : VIOLET;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(ARENA.x - 2, ARENA.y - 2, ARENA.w + 4, ARENA.h + 4);
+    return;
+  }
   ctx.fillStyle = '#120e0c';
   ctx.fillRect(ARENA.x - 10, ARENA.y - 10, ARENA.w + 20, ARENA.h + 20);
   ctx.strokeStyle = level <= 2 ? GOLD : VIOLET;
