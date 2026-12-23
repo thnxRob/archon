@@ -19,7 +19,7 @@ npm run build     # static files in dist/
 npm run preview   # serve that build
 ```
 
-`npm run build` emits a relative-path static site, so `dist/` can be hosted anywhere. Pushing `main` runs [.github/workflows/pages.yml](.github/workflows/pages.yml). In the repo settings, set Pages → Build and deployment → Source to **GitHub Actions**.
+`npm run build` emits a relative-path static site, so `dist/` can be hosted at the site root or under a subpath such as `/archon/`. Pushing `main` runs [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) and publishes the game to https://thnxrob.github.io/archon/. In the repo settings, set Pages → Build and deployment → Source to **GitHub Actions**.
 
 ## Controllers
 
