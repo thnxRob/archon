@@ -2,6 +2,7 @@
 import { loadPaintedAssets, paintedAssetsReady } from './assets';
 import type { UnitId } from './config';
 import { debugFire } from './combat';
+import { resetVfx } from './vfx';
 import { createGame, loadMatchup, loadShowcaseCombat, updateGame } from './game';
 import { InputController, type PadSnapshot } from './input';
 import { VIEW_H, VIEW_W, render } from './render';
@@ -91,7 +92,10 @@ if (import.meta.env.DEV) {
     __archon: {
       game,
       loadShowcaseCombat: () => loadShowcaseCombat(game),
-      loadMatchup: (lightType: UnitId, darkType: UnitId) => loadMatchup(game, lightType, darkType),
+      loadMatchup: (lightType: UnitId, darkType: UnitId) => {
+        resetVfx();
+        loadMatchup(game, lightType, darkType);
+      },
       fireAttack: (side: 'light' | 'dark') => {
         if (game.combat) debugFire(game.combat, side === 'light' ? 0 : 1);
       },

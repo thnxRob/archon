@@ -14,11 +14,14 @@ import { sheetFrameIndex, spriteSheet } from './sheets';
 import {
   drawCharge,
   drawDecal,
+  drawEyeBeams,
   drawImpact,
   drawLightningBeam,
   drawMelee,
+  drawMorphRipple,
   drawParticles,
   drawPhoenixForm,
+  phoenixHidesSprite,
   drawShot,
   drawZoneFx,
   foeInZone,
@@ -428,6 +431,7 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
   for (const shot of combat.projectiles) {
     const owner = combat.fighters[shot.owner];
     if (shot.shot === 'lightning') drawLightningBeam(ctx, owner, shot, game.time);
+    if (owner.glyph === 'basilisk') drawEyeBeams(ctx, owner, shot, game.time);
     drawShot(ctx, shot, owner, game.time);
   }
 
@@ -443,10 +447,12 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
   }
 
   for (const fighter of combat.fighters) {
-    drawMelee(ctx, fighter);
+    drawMorphRipple(ctx, fighter, combat.time);
     const aiming = fighter.side === 'light' ? frame.light.fireHeld : frame.dark.fireHeld;
-    if (aiming && fighter.alive) drawCharge(ctx, fighter, game.time);
+    const justFired = fighter.cooldown > fighter.attack.interval - 0.14;
     const flame = combat.zones.find((zone) => zone.owner === combat.fighters.indexOf(fighter) && zone.shot === 'flame');
+    if ((aiming || justFired) && fighter.alive && !flame) drawCharge(ctx, fighter, game.time);
+    const fireball = Boolean(flame && phoenixHidesSprite(flame));
     const pose: UnitPose = { t: fighter.anim, stride: fighter.stride, move: fighter.moveBlend };
     const flyer = isFloater(fighter.glyph);
     const heavy = fighter.glyph === 'golem' || fighter.glyph === 'troll';
@@ -480,33 +486,34 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     ctx.translate(lunge, bob);
     ctx.rotate(lean + (caster ? Math.sin(fighter.anim * 1.7) * 0.05 : 0));
     const faceLeft = Math.cos(fighter.facing) < 0;
-    if (flame) {
-      drawPhoenixForm(ctx, fighter, flame, game.time);
-    } else if (sheet) {
-      const playing = sheet.def.loopWhileIdle || fighter.sheetClock > 0;
-      drawSheetFrame(
-        ctx,
-        sheet.image,
-        sheet.def,
-        sheetFrameIndex(sheet.def, fighter.sheetClock, playing),
-        118 * fighter.drawScale * (sheet.def.drawScale ?? 1),
-        faceLeft,
-      );
-    } else {
-      const sprite = spriteFor(fighter.glyph);
-      if (sprite) {
-        const size = 118 * fighter.drawScale;
-        drawPaintedSprite(ctx, sprite, size, faceLeft, squash, stretch);
+    if (!fireball) {
+      if (sheet) {
+        const playing = sheet.def.loopWhileIdle || fighter.sheetClock > 0;
+        drawSheetFrame(
+          ctx,
+          sheet.image,
+          sheet.def,
+          sheetFrameIndex(sheet.def, fighter.sheetClock, playing),
+          118 * fighter.drawScale * (sheet.def.drawScale ?? 1),
+          faceLeft,
+        );
       } else {
-        drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+        const sprite = spriteFor(fighter.glyph);
+        if (sprite) {
+          const size = 118 * fighter.drawScale;
+          drawPaintedSprite(ctx, sprite, size, faceLeft, squash, stretch);
+        } else {
+          drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+        }
       }
     }
+    if (flame) drawPhoenixForm(ctx, fighter, flame, game.time);
     if (fighter.hitFlash > 0 || drained) {
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = fighter.hitFlash > 0 ? Math.min(0.75, fighter.hitFlash * 5) : 0.28;
-      ctx.fillStyle = drained ? '#b8ffe8' : '#fff4d2';
+      ctx.globalAlpha = fighter.hitFlash > 0 ? Math.min(0.85, fighter.hitFlash * 6) : 0.32;
+      ctx.fillStyle = drained ? '#b8ffe8' : '#fff1c4';
       ctx.beginPath();
-      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
@@ -520,6 +527,7 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    drawMelee(ctx, fighter);
   }
 
   drawParticles(ctx);
