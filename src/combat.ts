@@ -110,6 +110,31 @@ export interface Fx {
   color: string;
 }
 
+export type DecalKind = 'scorch' | 'crack' | 'crater' | 'burn' | 'shock';
+
+/** Short-lived floor mark. Visual only; it does not affect movement or damage. */
+export interface Decal {
+  x: number;
+  y: number;
+  kind: DecalKind;
+  life: number;
+  max: number;
+  radius: number;
+  mimic: boolean;
+}
+
+/** A just-landed hit, kept long enough to draw the burst. Visual only. */
+export interface Impact {
+  x: number;
+  y: number;
+  angle: number;
+  shot: ShotStyle;
+  glyph: UnitId;
+  mimic: boolean;
+  life: number;
+  max: number;
+}
+
 export interface CombatState {
   fighters: [Fighter, Fighter];
   obstacles: Obstacle[];
@@ -117,6 +142,8 @@ export interface CombatState {
   zones: Zone[];
   floaters: Floater[];
   fx: Fx[];
+  decals: Decal[];
+  impacts: Impact[];
   time: number;
   timeLimit: number;
   frozen: boolean;
@@ -172,6 +199,8 @@ export function createCombat(attacker: Piece, defender: Piece, cycleLevel: numbe
     zones: [],
     floaters: [],
     fx: [],
+    decals: [],
+    impacts: [],
     time: 0,
     timeLimit: RULES.combatTimeLimit,
     frozen: false,
@@ -377,6 +406,51 @@ function stepFx(state: CombatState, dt: number): void {
   state.fx = state.fx.filter((bit) => bit.life > 0);
 }
 
+function noteImpact(state: CombatState, owner: Fighter, shot: ShotStyle, x: number, y: number, angle: number): void {
+  state.impacts.push({
+    x,
+    y,
+    angle,
+    shot,
+    glyph: owner.glyph,
+    mimic: owner.mimic,
+    life: 0.42,
+    max: 0.42,
+  });
+  const decal = decalFor(owner.glyph, shot);
+  if (decal) {
+    state.decals.push({
+      x,
+      y: y + 10,
+      kind: decal.kind,
+      life: decal.life,
+      max: decal.life,
+      radius: decal.radius,
+      mimic: owner.mimic,
+    });
+  }
+  if (owner.glyph === 'troll' || owner.glyph === 'goblin') state.shake = Math.min(12, state.shake + 2.4);
+  if (state.impacts.length > 12) state.impacts.shift();
+  if (state.decals.length > 10) state.decals.shift();
+}
+
+function decalFor(glyph: UnitId, shot: ShotStyle): { kind: DecalKind; life: number; radius: number } | null {
+  if (glyph === 'wizard' || shot === 'fire') return { kind: 'scorch', life: 1.1, radius: 22 };
+  if (glyph === 'sorceress' || shot === 'lightning') return { kind: 'scorch', life: 0.9, radius: 18 };
+  if (glyph === 'golem') return { kind: 'crack', life: 1.3, radius: 26 };
+  if (glyph === 'troll') return { kind: 'crater', life: 1.5, radius: 30 };
+  if (glyph === 'dragon' || shot === 'breath') return { kind: 'burn', life: 1.4, radius: 28 };
+  if (glyph === 'goblin' || shot === 'club') return { kind: 'shock', life: 0.55, radius: 34 };
+  return null;
+}
+
+function stepMarks(state: CombatState, dt: number): void {
+  for (const mark of state.impacts) mark.life -= dt;
+  for (const mark of state.decals) mark.life -= dt;
+  state.impacts = state.impacts.filter((mark) => mark.life > 0);
+  state.decals = state.decals.filter((mark) => mark.life > 0);
+}
+
 function locked(state: CombatState, index: 0 | 1): boolean {
   return state.zones.some((zone) => zone.owner === index && zone.lock);
 }
@@ -428,6 +502,7 @@ function startAttack(state: CombatState, index: 0 | 1): void {
     const ang = Math.atan2(dy, dx);
     if (foe.alive && dist < attack.meleeRange + foe.radius && Math.abs(angDiff(ang, fighter.facing)) < Math.PI / 2.2) {
       hurt(state, foeIndex, attack.damage, foe.x, foe.y - 22);
+      noteImpact(state, fighter, attack.shot, foe.x, foe.y, fighter.facing);
     }
     return;
   }
@@ -492,6 +567,13 @@ function conclude(state: CombatState): void {
   state.ending = RULES.combatResolveDelay;
 }
 
+/** Start this fighter's attack immediately. Used by the dev screenshot hook. */
+export function debugFire(state: CombatState, index: 0 | 1): void {
+  const fighter = state.fighters[index];
+  if (!fighter.alive || fighter.cooldown > 0.0001) return;
+  startAttack(state, index);
+}
+
 export function stepCombat(state: CombatState, attackerIn: CombatStick, defenderIn: CombatStick, dt: number): void {
   state.shake = Math.max(0, state.shake - dt * 18);
   for (const fighter of state.fighters) fighter.hitFlash = Math.max(0, fighter.hitFlash - dt);
@@ -500,6 +582,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
 
   if (state.frozen) {
     stepFx(state, dt);
+    stepMarks(state, dt);
     state.ending -= dt;
     if (state.ending <= 0) state.finished = true;
     return;
@@ -558,6 +641,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
     spawnFx(state, fighter);
   }
   stepFx(state, dt);
+  stepMarks(state, dt);
 
   for (const zone of state.zones) {
     zone.age += dt;
@@ -598,6 +682,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
       if (obstacle.hp <= 0) continue;
       if (!circleHitsRect(shot.x, shot.y, shot.radius, obstacle.x, obstacle.y, obstacle.w, obstacle.h)) continue;
       hitObstacle = true;
+      noteImpact(state, state.fighters[shot.owner], shot.shot, shot.x, shot.y, Math.atan2(shot.vy, shot.vx));
       if (shot.obstacleDamage > 0) {
         obstacle.hp -= shot.obstacleDamage;
         state.shake = Math.min(8, state.shake + 2);
@@ -624,6 +709,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
     const foe = state.fighters[foeIndex];
     if (foe.alive && Math.hypot(foe.x - shot.x, foe.y - shot.y) <= foe.radius + shot.radius) {
       hurt(state, foeIndex, shot.damage, foe.x, foe.y - 20);
+      noteImpact(state, state.fighters[shot.owner], shot.shot, shot.x, shot.y, Math.atan2(shot.vy, shot.vx));
       continue;
     }
     nextProjectiles.push(shot);

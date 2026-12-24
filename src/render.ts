@@ -7,10 +7,26 @@ import {
   type Side,
 } from './config';
 import { legalMoves, powerPointsHeld, squareLuminance, type Piece } from './board';
-import { ARENA, zoneRadius, type CombatState, type Projectile } from './combat';
+import { ARENA, type CombatState } from './combat';
 import { mageAlive, pieceUnderCursor, travelPoint, type GameState } from './game';
 import { paintedImage, sheetImage, spriteFor } from './assets';
 import { sheetFrameIndex, spriteSheet } from './sheets';
+import {
+  drawCharge,
+  drawDecal,
+  drawEyeBeams,
+  drawImpact,
+  drawLightningBeam,
+  drawMelee,
+  drawMorphRipple,
+  drawParticles,
+  drawPhoenixForm,
+  phoenixHidesSprite,
+  drawShot,
+  drawZoneFx,
+  foeInZone,
+  stepVfx,
+} from './vfx';
 import { drawUnit, type UnitPose } from './glyphs';
 import type { FrameInput, SideInput } from './input';
 
@@ -45,7 +61,7 @@ export function render(ctx: CanvasRenderingContext2D, game: GameState, frame: Fr
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
   if (game.phase === 'join') drawJoin(ctx, game, frame);
-  else if (game.phase === 'combat' && game.combat) drawCombat(ctx, game, game.combat);
+  else if (game.phase === 'combat' && game.combat) drawCombat(ctx, game, game.combat, frame);
   else drawStrategy(ctx, game, frame);
 
   if (game.spellMenu && game.phase === 'strategy') drawSpellMenu(ctx, game);
@@ -385,7 +401,8 @@ function drawBoardPiece(
   ctx.restore();
 }
 
-function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: CombatState): void {
+function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: CombatState, frame: FrameInput): void {
+  stepVfx(game.time);
   const mag = combat.shake;
   ctx.save();
   if (mag > 0) ctx.translate(Math.sin(game.time * 42) * mag, Math.cos(game.time * 37) * mag * 0.65);
@@ -407,18 +424,18 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     else drawBush(ctx, obstacle.x, obstacle.y, obstacle.w, obstacle.h, damage);
   });
 
-  for (const zone of combat.zones) {
-    const radius = zoneRadius(zone);
-    ctx.beginPath();
-    ctx.arc(zone.x, zone.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = zone.shot === 'flame' ? 'rgba(255, 120, 30, 0.28)' : 'rgba(220, 255, 230, 0.22)';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = zone.shot === 'flame' ? 'rgba(255, 170, 60, 0.9)' : 'rgba(230, 255, 236, 0.85)';
-    ctx.stroke();
+  for (const decal of combat.decals) drawDecal(ctx, decal);
+
+  for (const zone of combat.zones) drawZoneFx(ctx, zone, combat.fighters[zone.owner], game.time);
+
+  for (const shot of combat.projectiles) {
+    const owner = combat.fighters[shot.owner];
+    if (shot.shot === 'lightning') drawLightningBeam(ctx, owner, shot, game.time);
+    if (owner.glyph === 'basilisk') drawEyeBeams(ctx, owner, shot, game.time);
+    drawShot(ctx, shot, owner, game.time);
   }
 
-  for (const shot of combat.projectiles) drawProjectile(ctx, shot);
+  for (const impact of combat.impacts) drawImpact(ctx, impact, game.time);
 
   for (const bit of combat.fx) {
     ctx.globalAlpha = Math.max(0, bit.life / bit.max);
@@ -430,13 +447,12 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
   }
 
   for (const fighter of combat.fighters) {
-    if (fighter.swing > 0) {
-      ctx.beginPath();
-      ctx.strokeStyle = fighter.side === 'light' ? 'rgba(255, 236, 190, 0.9)' : 'rgba(230, 210, 255, 0.9)';
-      ctx.lineWidth = 4;
-      ctx.arc(fighter.x, fighter.y, 52, fighter.facing - 0.75, fighter.facing + 0.75);
-      ctx.stroke();
-    }
+    drawMorphRipple(ctx, fighter, combat.time);
+    const aiming = fighter.side === 'light' ? frame.light.fireHeld : frame.dark.fireHeld;
+    const justFired = fighter.cooldown > fighter.attack.interval - 0.14;
+    const flame = combat.zones.find((zone) => zone.owner === combat.fighters.indexOf(fighter) && zone.shot === 'flame');
+    if ((aiming || justFired) && fighter.alive && !flame) drawCharge(ctx, fighter, game.time);
+    const fireball = Boolean(flame && phoenixHidesSprite(flame));
     const pose: UnitPose = { t: fighter.anim, stride: fighter.stride, move: fighter.moveBlend };
     const flyer = isFloater(fighter.glyph);
     const heavy = fighter.glyph === 'golem' || fighter.glyph === 'troll';
@@ -460,40 +476,47 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     const stretch = sheet ? 1 : heavy ? 1 - Math.sin(fighter.stride) * fighter.moveBlend * 0.05 : ripple;
     const attacking = fighter.swing > 0 || fighter.cooldown > fighter.attack.interval - 0.16;
     const lunge = attacking ? Math.cos(fighter.facing) * (caster ? 5 : 9) : 0;
+    const recoil = fighter.hitFlash > 0 ? 7 * Math.min(1, fighter.hitFlash / 0.14) : 0;
+    const drained = foeInZone(combat, fighter);
     ctx.save();
-    ctx.translate(fighter.x, fighter.y);
+    ctx.translate(fighter.x - Math.cos(fighter.facing) * recoil + (drained ? Math.sin(game.time * 40) * 2 : 0), fighter.y);
     drawGroundShadow(ctx, flyer ? 28 - bob * 0.4 : 24, flyer ? 18 : 20, flyer ? 6 : 7, flyer ? 0.32 : 0.48);
     const aura = caster || shifter || fighter.glyph === 'knight' ? 32 + Math.sin(fighter.anim * 6) * 4 : 28;
     drawSideAura(ctx, fighter.side, aura, shifter);
     ctx.translate(lunge, bob);
     ctx.rotate(lean + (caster ? Math.sin(fighter.anim * 1.7) * 0.05 : 0));
     const faceLeft = Math.cos(fighter.facing) < 0;
-    if (sheet) {
-      const playing = sheet.def.loopWhileIdle || fighter.sheetClock > 0;
-      drawSheetFrame(
-        ctx,
-        sheet.image,
-        sheet.def,
-        sheetFrameIndex(sheet.def, fighter.sheetClock, playing),
-        118 * fighter.drawScale * (sheet.def.drawScale ?? 1),
-        faceLeft,
-      );
-    } else {
-      const sprite = spriteFor(fighter.glyph);
-      if (sprite) {
-        const size = 118 * fighter.drawScale;
-        drawPaintedSprite(ctx, sprite, size, faceLeft, squash, stretch);
+    if (!fireball) {
+      if (sheet) {
+        const playing = sheet.def.loopWhileIdle || fighter.sheetClock > 0;
+        drawSheetFrame(
+          ctx,
+          sheet.image,
+          sheet.def,
+          sheetFrameIndex(sheet.def, fighter.sheetClock, playing),
+          118 * fighter.drawScale * (sheet.def.drawScale ?? 1),
+          faceLeft,
+        );
       } else {
-        drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+        const sprite = spriteFor(fighter.glyph);
+        if (sprite) {
+          const size = 118 * fighter.drawScale;
+          drawPaintedSprite(ctx, sprite, size, faceLeft, squash, stretch);
+        } else {
+          drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+        }
       }
     }
-    if (fighter.hitFlash > 0) {
-      ctx.globalAlpha = Math.min(0.7, fighter.hitFlash * 4);
-      ctx.fillStyle = '#fff';
+    if (flame) drawPhoenixForm(ctx, fighter, flame, game.time);
+    if (fighter.hitFlash > 0 || drained) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fighter.hitFlash > 0 ? Math.min(0.85, fighter.hitFlash * 6) : 0.32;
+      ctx.fillStyle = drained ? '#b8ffe8' : '#fff1c4';
       ctx.beginPath();
-      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
     }
     ctx.rotate(fighter.facing);
     ctx.fillStyle = fighter.side === 'light' ? '#fff4d2' : '#efe6ff';
@@ -504,7 +527,10 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    drawMelee(ctx, fighter);
   }
+
+  drawParticles(ctx);
 
   for (const floater of combat.floaters) {
     ctx.globalAlpha = Math.max(0, floater.life / floater.max);
@@ -582,83 +608,6 @@ function drawLife(ctx: CanvasRenderingContext2D, x: number, y: number, fighter: 
   ctx.font = `12px ${SANS}`;
   ctx.fillStyle = MUTED;
   ctx.fillText(fighter.bonus > 0 ? `+${fighter.bonus} ground` : 'no bonus', x + 9, y - 12);
-}
-
-function drawProjectile(ctx: CanvasRenderingContext2D, shot: Projectile): void {
-  ctx.save();
-  ctx.translate(shot.x, shot.y);
-  ctx.rotate(Math.atan2(shot.vy, shot.vx));
-  ctx.shadowBlur = 12;
-  if (shot.shot === 'boulder') {
-    ctx.shadowColor = 'rgba(80, 60, 40, 0.6)';
-    const rock = ctx.createRadialGradient(-3, -3, 2, 0, 0, shot.radius);
-    rock.addColorStop(0, '#d8cbb8');
-    rock.addColorStop(1, '#5c5348');
-    ctx.fillStyle = rock;
-    ctx.beginPath();
-    ctx.arc(0, 0, shot.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#2a241e';
-    ctx.stroke();
-  } else if (shot.shot === 'arrow' || shot.shot === 'spear') {
-    ctx.shadowColor = '#ffe7a8';
-    ctx.strokeStyle = '#fff6e4';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-12, 0);
-    ctx.lineTo(10, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#f0d48a';
-    ctx.beginPath();
-    ctx.moveTo(14, 0);
-    ctx.lineTo(6, -4);
-    ctx.lineTo(6, 4);
-    ctx.fill();
-  } else if (shot.shot === 'fire' || shot.shot === 'breath') {
-    ctx.shadowColor = '#ff8a2a';
-    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, shot.radius + 6);
-    g.addColorStop(0, '#fff6d0');
-    g.addColorStop(0.45, '#ff8a2a');
-    g.addColorStop(1, 'rgba(120, 20, 40, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, shot.radius + 6, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (shot.shot === 'lightning') {
-    ctx.shadowColor = '#c9a6ff';
-    ctx.strokeStyle = '#f0e6ff';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-14, 2);
-    ctx.lineTo(-4, -5);
-    ctx.lineTo(3, 4);
-    ctx.lineTo(14, -3);
-    ctx.stroke();
-  } else if (shot.shot === 'wind') {
-    ctx.shadowColor = '#9fe8ff';
-    ctx.strokeStyle = '#e7fbff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, shot.radius * 0.75, 0.2, 4.2);
-    ctx.stroke();
-  } else if (shot.shot === 'quill') {
-    ctx.shadowColor = '#c9a0ff';
-    ctx.strokeStyle = '#f0d8ff';
-    ctx.lineWidth = 2;
-    for (const dy of [-4, 0, 4]) {
-      ctx.beginPath();
-      ctx.moveTo(-8, dy);
-      ctx.lineTo(9, dy);
-      ctx.stroke();
-    }
-  } else {
-    ctx.shadowColor = '#fff1b0';
-    ctx.fillStyle = '#fff8dc';
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(3, shot.radius), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
 }
 
 function drawRock(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, damage: number, seed: number): void {
