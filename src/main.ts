@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { loadPaintedAssets, paintedAssetsReady } from './assets';
 import type { UnitId } from './config';
+import { debugFire } from './combat';
 import { createGame, loadMatchup, loadShowcaseCombat, updateGame } from './game';
 import { InputController, type PadSnapshot } from './input';
 import { VIEW_H, VIEW_W, render } from './render';
@@ -91,6 +92,9 @@ if (import.meta.env.DEV) {
       game,
       loadShowcaseCombat: () => loadShowcaseCombat(game),
       loadMatchup: (lightType: UnitId, darkType: UnitId) => loadMatchup(game, lightType, darkType),
+      fireAttack: (side: 'light' | 'dark') => {
+        if (game.combat) debugFire(game.combat, side === 'light' ? 0 : 1);
+      },
       paintedAssetsReady,
     },
   });
