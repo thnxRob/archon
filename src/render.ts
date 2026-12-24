@@ -8,7 +8,7 @@ import {
 } from './config';
 import { legalMoves, powerPointsHeld, squareLuminance, type Piece } from './board';
 import { ARENA, zoneRadius, type CombatState, type Projectile } from './combat';
-import { mageAlive, pieceUnderCursor, type GameState } from './game';
+import { mageAlive, pieceUnderCursor, travelPoint, type GameState } from './game';
 import { paintedImage, sheetImage, spriteFor } from './assets';
 import { sheetFrameIndex, spriteSheet } from './sheets';
 import { drawUnit, type UnitPose } from './glyphs';
@@ -155,9 +155,26 @@ function drawStrategy(ctx: CanvasRenderingContext2D, game: GameState, frame: Fra
     ctx.fillRect(ox + move.x * cell + 7, oy + move.y * cell + 7, cell - 14, cell - 14);
   }
 
+  const turnSide = game.board.turn;
+  const hover = game.cursor[turnSide];
   for (const piece of game.board.pieces) {
-    drawBoardPiece(ctx, piece, ox + piece.x * cell + cell / 2, oy + piece.y * cell + cell / 2, game.selectedId === piece.id, game.time);
+    if (game.travel?.pieceId === piece.id) continue;
+    const hovered = piece.side === turnSide && piece.x === hover.x && piece.y === hover.y;
+    drawBoardPiece(
+      ctx,
+      piece,
+      ox + piece.x * cell + cell / 2,
+      oy + piece.y * cell + cell / 2,
+      game.selectedId === piece.id,
+      game.time,
+      {
+        faceLeft: piece.side === 'dark',
+        clock: game.boardAnim[piece.id] ?? game.time,
+        playing: boardSheetPlaying(game, piece, hovered),
+      },
+    );
   }
+  if (game.travel) drawTravelingPiece(ctx, game, ox, oy, cell);
 
   for (const move of moves) {
     const occ = game.board.pieces.find((p) => p.x === move.x && p.y === move.y);
@@ -275,6 +292,44 @@ function boardPose(piece: Piece, time: number): UnitPose {
   return { t, stride: t * (heavy ? 2.2 : flyer ? 4 : 3.2), move: flyer ? 0.35 : heavy ? 0.2 : 0.15 };
 }
 
+function boardSheetPlaying(game: GameState, piece: Piece, hovered: boolean): boolean {
+  const sheet = spriteSheet(piece.type);
+  if (!sheet) return false;
+  if (sheet.loopWhileIdle) return true;
+  return game.selectedId === piece.id || hovered;
+}
+
+function drawTravelingPiece(
+  ctx: CanvasRenderingContext2D,
+  game: GameState,
+  ox: number,
+  oy: number,
+  cell: number,
+): void {
+  const travel = game.travel;
+  if (!travel) return;
+  const piece = game.board.pieces.find((entry) => entry.id === travel.pieceId);
+  if (!piece) return;
+  const t = Math.max(0, Math.min(1, travel.elapsed / travel.duration));
+  const point = travelPoint(travel.path, t);
+  const cx = ox + point.x * cell + cell / 2;
+  const cy = oy + point.y * cell + cell / 2;
+  for (const puff of travel.dust) {
+    const fade = Math.max(0, 1 - puff.age / 0.45);
+    ctx.fillStyle = `rgba(196, 176, 140, ${0.45 * fade})`;
+    ctx.beginPath();
+    ctx.ellipse(ox + puff.x * cell + cell / 2, oy + puff.y * cell + cell / 2 + 16, 7 + puff.age * 10, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const arc = travel.airborne ? Math.sin(t * Math.PI) * 16 : 0;
+  drawBoardPiece(ctx, piece, cx, cy - arc, false, game.time, {
+    faceLeft: travel.faceLeft,
+    clock: game.boardAnim[piece.id] ?? travel.elapsed,
+    playing: true,
+    shadowDrop: arc,
+  });
+}
+
 function drawBoardPiece(
   ctx: CanvasRenderingContext2D,
   piece: Piece,
@@ -282,6 +337,7 @@ function drawBoardPiece(
   cy: number,
   selected: boolean,
   time: number,
+  draw: { faceLeft: boolean; clock: number; playing: boolean; shadowDrop?: number },
 ): void {
   const pose = boardPose(piece, time);
   const flyer = isFloater(piece.type);
@@ -289,26 +345,28 @@ function drawBoardPiece(
   const shifter = piece.type === 'shapeshifter';
   const sheet = readySheet(piece.type);
   const bob = sheet
-    ? piece.type === 'phoenix'
-      ? Math.sin(pose.t * 3.2) * 1.4
-      : Math.sin(pose.t * 1.6) * 0.45
+    ? draw.playing && !sheet.def.loopWhileIdle
+      ? Math.abs(Math.sin(draw.clock * 10)) * 1.3
+      : piece.type === 'phoenix'
+        ? Math.sin(pose.t * 3.2) * 1.4
+        : Math.sin(pose.t * 1.6) * 0.45
     : flyer
       ? Math.sin(pose.t * 3.2) * 2.6
       : caster
         ? Math.sin(pose.t * 2.1) * 1.2
         : Math.sin(pose.stride) * 0.9;
   const pulse = shifter ? 1 + Math.sin(pose.t * 4.2) * 0.045 : 1;
+  const shadowDrop = draw.shadowDrop ?? 0;
   ctx.save();
   ctx.translate(cx, selected ? cy - 6 : cy);
-  drawGroundShadow(ctx, 20, 16, 6, flyer ? 0.28 : 0.42);
+  drawGroundShadow(ctx, 20 + shadowDrop, shadowDrop > 0 ? 14 : 16, shadowDrop > 0 ? 5 : 6, flyer || shadowDrop > 0 ? 0.28 : 0.42);
   drawSideAura(ctx, piece.side, caster || shifter ? 24 + Math.sin(pose.t * 5) * 3 : 22, shifter);
   ctx.translate(0, bob);
   if (caster) ctx.rotate(Math.sin(pose.t * 1.8) * 0.04);
-  const faceLeft = piece.side === 'dark';
+  const faceLeft = draw.faceLeft;
   const size = 60 * UNITS[piece.type].drawScale * (sheet?.def.drawScale ?? 1);
   if (sheet) {
-    const playing = sheet.def.loopWhileIdle;
-    drawSheetFrame(ctx, sheet.image, sheet.def, sheetFrameIndex(sheet.def, pose.t, playing), size, faceLeft);
+    drawSheetFrame(ctx, sheet.image, sheet.def, sheetFrameIndex(sheet.def, draw.clock, draw.playing), size, faceLeft);
   } else {
     const sprite = spriteFor(piece.type);
     if (sprite) {

@@ -18,24 +18,27 @@ export interface SpriteSheetDef {
   drawScale?: number;
 }
 
-export const SPRITE_SHEETS: Partial<Record<UnitId, SpriteSheetDef>> = {
-  phoenix: {
-    src: 'phoenix-sheet',
-    frames: 8,
-    frameWidth: 256,
-    frameHeight: 256,
-    fps: 10,
-    loopWhileIdle: true,
-    drawScale: 1.16,
-  },
-  golem: {
-    src: 'golem-sheet',
-    frames: 8,
-    frameWidth: 256,
-    frameHeight: 256,
-    fps: 8,
-    loopWhileIdle: false,
-  },
+function sheet(src: string, fps: number, loopWhileIdle: boolean, drawScale?: number): SpriteSheetDef {
+  return { src, frames: 8, frameWidth: 256, frameHeight: 256, fps, loopWhileIdle, drawScale };
+}
+
+export const SPRITE_SHEETS: Record<UnitId, SpriteSheetDef> = {
+  phoenix: sheet('phoenix-sheet', 10, true, 1.16),
+  valkyrie: sheet('valkyrie-sheet', 10, true),
+  dragon: sheet('dragon-sheet', 8, true),
+  manticore: sheet('manticore-sheet', 8, true),
+  djinni: sheet('djinni-sheet', 6, true),
+  banshee: sheet('banshee-sheet', 8, true),
+  wizard: sheet('wizard-sheet', 8, true),
+  sorceress: sheet('sorceress-sheet', 8, true),
+  shapeshifter: sheet('shapeshifter-sheet', 6, true),
+  golem: sheet('golem-sheet', 8, false),
+  troll: sheet('troll-sheet', 8, false),
+  knight: sheet('knight-sheet', 10, false),
+  unicorn: sheet('unicorn-sheet', 10, false),
+  archer: sheet('archer-sheet', 10, false),
+  basilisk: sheet('basilisk-sheet', 8, false),
+  goblin: sheet('goblin-sheet', 12, false),
 };
 
 export function spriteSheet(glyph: string): SpriteSheetDef | null {
@@ -43,7 +46,7 @@ export function spriteSheet(glyph: string): SpriteSheetDef | null {
 }
 
 export function sheetSources(): string[] {
-  return Object.values(SPRITE_SHEETS).map((sheet) => sheet.src);
+  return Object.values(SPRITE_SHEETS).map((entry) => entry.src);
 }
 
 /**

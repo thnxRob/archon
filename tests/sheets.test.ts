@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCombat, stepCombat, type CombatStick } from '../src/combat';
 import { UNITS } from '../src/config';
+import { boardTravelDuration, travelPoint } from '../src/game';
 import { SPRITE_SHEETS, sheetFrameIndex, sheetPlaybackRate, spriteSheet } from '../src/sheets';
 import type { Piece } from '../src/board';
 
@@ -16,10 +17,15 @@ function piece(partial: Partial<Piece> & Pick<Piece, 'id' | 'type' | 'side'>): P
 }
 
 describe('sprite sheets', () => {
-  it('describes the phoenix and golem loops', () => {
+  it('registers a sheet for every icon', () => {
+    expect(Object.keys(SPRITE_SHEETS)).toHaveLength(16);
     expect(SPRITE_SHEETS.phoenix).toMatchObject({ src: 'phoenix-sheet', frames: 8, fps: 10, loopWhileIdle: true });
     expect(SPRITE_SHEETS.golem).toMatchObject({ src: 'golem-sheet', frames: 8, fps: 8, loopWhileIdle: false });
-    expect(spriteSheet('knight')).toBeNull();
+    expect(SPRITE_SHEETS.knight).toMatchObject({ src: 'knight-sheet', fps: 10, loopWhileIdle: false });
+    expect(SPRITE_SHEETS.goblin).toMatchObject({ src: 'goblin-sheet', fps: 12, loopWhileIdle: false });
+    expect(SPRITE_SHEETS.wizard).toMatchObject({ src: 'wizard-sheet', fps: 8, loopWhileIdle: true });
+    expect(SPRITE_SHEETS.shapeshifter).toMatchObject({ src: 'shapeshifter-sheet', fps: 6, loopWhileIdle: true });
+    expect(spriteSheet('knight')?.src).toBe('knight-sheet');
   });
 
   it('loops the phoenix while idle and rests the golem on frame 0', () => {
@@ -51,5 +57,24 @@ describe('sprite sheets', () => {
     for (let i = 0; i < 30; i++) stepCombat(fight, idle, idle, 1 / 60);
     expect(fight.fighters[0].sheetClock).toBeGreaterThan(0.5);
     expect(fight.fighters[1].sheetClock).toBe(0);
+  });
+
+  it('plays the copied opponent sheet clock on a shapeshifter', () => {
+    const shifter = piece({ id: 's', type: 'shapeshifter', side: 'dark' });
+    const knight = piece({ id: 'k', type: 'knight', side: 'light' });
+    const fight = createCombat(shifter, knight, 0, 4, 4);
+    expect(fight.fighters[0].glyph).toBe('knight');
+    expect(fight.fighters[0].mimic).toBe(true);
+    const walk: CombatStick = { moveX: 1, moveY: 0, fireHeld: false, firePressed: false };
+    for (let i = 0; i < 24; i++) stepCombat(fight, walk, idle, 1 / 60);
+    expect(fight.fighters[0].glyph).toBe('knight');
+    expect(fight.fighters[0].sheetClock).toBeGreaterThan(0.1);
+  });
+
+  it('times board travel so heavy icons lumber and fast icons stay crisp', () => {
+    expect(boardTravelDuration('unicorn', 1)).toBeGreaterThanOrEqual(0.35);
+    expect(boardTravelDuration('golem', 3)).toBeLessThanOrEqual(0.75);
+    expect(boardTravelDuration('golem', 3)).toBeGreaterThan(boardTravelDuration('unicorn', 3));
+    expect(travelPoint([{ x: 1, y: 4 }, { x: 2, y: 4 }, { x: 3, y: 4 }], 0.5)).toEqual({ x: 2, y: 4 });
   });
 });

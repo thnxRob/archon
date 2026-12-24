@@ -14,6 +14,7 @@ import {
 } from './board';
 import { createCombat, stepCombat, type CombatState, type CombatStick } from './combat';
 import { type FrameInput, type SideInput } from './input';
+import { spriteSheet } from './sheets';
 
 export interface GameState {
   phase: 'join' | 'strategy' | 'combat' | 'victory';
@@ -36,6 +37,23 @@ export interface GameState {
   /** Dev-only freeze so a screenshot can hold a combat frame. */
   debugHold: boolean;
   cursorState: { x: number; y: number; timer: number; repeating: boolean };
+  /** In-flight strategy-board travel. The rules move waits until this finishes. */
+  travel: BoardTravel | null;
+  /** Per-piece sprite-sheet clocks for the strategy board. */
+  boardAnim: Record<string, number>;
+}
+
+export interface BoardTravel {
+  pieceId: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  path: { x: number; y: number }[];
+  elapsed: number;
+  duration: number;
+  faceLeft: boolean;
+  airborne: boolean;
+  dust: { x: number; y: number; age: number }[];
+  dustWait: number;
 }
 
 export function createGame(): GameState {
@@ -57,7 +75,30 @@ export function createGame(): GameState {
     time: 0,
     debugHold: false,
     cursorState: { x: 0, y: 0, timer: 0, repeating: false },
+    travel: null,
+    boardAnim: {},
   };
+}
+
+/** Seconds to cross the board. Fast icons zip; Golems and Trolls lumber. */
+export function boardTravelDuration(type: UnitId, tiles: number): number {
+  const speed = UNITS[type].arenaSpeed;
+  const pace = Math.max(0, Math.min(1, (speed - 82) / (360 - 82)));
+  const perTile = 0.3 - pace * 0.16;
+  return Math.max(0.35, Math.min(0.75, Math.max(1, tiles) * perTile));
+}
+
+/** Board-space position along a travel path. `t` is 0 at the start and 1 at the end. */
+export function travelPoint(path: { x: number; y: number }[], t: number): { x: number; y: number } {
+  if (path.length === 0) return { x: 0, y: 0 };
+  if (path.length === 1 || t <= 0) return { ...path[0] };
+  if (t >= 1) return { ...path[path.length - 1] };
+  const scaled = t * (path.length - 1);
+  const index = Math.min(path.length - 2, Math.floor(scaled));
+  const local = scaled - index;
+  const a = path[index];
+  const b = path[index + 1];
+  return { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local };
 }
 
 function stickOf(input: SideInput): CombatStick {
@@ -145,6 +186,11 @@ function restart(game: GameState): void {
 }
 
 function updateStrategy(game: GameState, dt: number, frame: FrameInput): void {
+  stepBoardAnim(game, dt);
+  if (game.travel) {
+    stepTravel(game, dt);
+    return;
+  }
   const side = game.board.turn;
   const input = frame[side];
   if (game.spellMenu) {
@@ -188,19 +234,119 @@ function updateStrategy(game: GameState, dt: number, frame: FrameInput): void {
     return;
   }
   const from = { x: selected.x, y: selected.y };
-  const result = tryMove(game.board, selected.id, dest.x, dest.y);
+  const path = boardPath(game.board, selected, dest);
+  const dx = dest.x - from.x;
+  game.travel = {
+    pieceId: selected.id,
+    from,
+    to: { x: dest.x, y: dest.y },
+    path,
+    elapsed: 0,
+    duration: boardTravelDuration(selected.type, Math.max(1, path.length - 1)),
+    faceLeft: dx < 0 ? true : dx > 0 ? false : selected.side === 'dark',
+    airborne: UNITS[selected.type].movement !== 'ground',
+    dust: [],
+    dustWait: 0,
+  };
+  game.selectedId = null;
+  game.spellMenu = false;
+}
+
+function stepBoardAnim(game: GameState, dt: number): void {
+  const side = game.board.turn;
+  const cursor = game.cursor[side];
+  for (const piece of game.board.pieces) {
+    const traveling = game.travel?.pieceId === piece.id;
+    const hovered = piece.side === side && piece.x === cursor.x && piece.y === cursor.y;
+    const selected = game.selectedId === piece.id;
+    const loop = spriteSheet(piece.type)?.loopWhileIdle === true;
+    if (!traveling && !loop && !hovered && !selected) continue;
+    const rate = traveling || loop ? 1 : 0.55;
+    game.boardAnim[piece.id] = (game.boardAnim[piece.id] ?? 0) + dt * rate;
+  }
+}
+
+function stepTravel(game: GameState, dt: number): void {
+  const travel = game.travel;
+  if (!travel) return;
+  travel.elapsed += dt;
+  const point = travelPoint(travel.path, Math.min(1, travel.elapsed / travel.duration));
+  if (!travel.airborne) {
+    travel.dustWait -= dt;
+    if (travel.dustWait <= 0) {
+      travel.dustWait = 0.11;
+      travel.dust.push({ x: point.x, y: point.y, age: 0 });
+    }
+  }
+  for (const puff of travel.dust) puff.age += dt;
+  travel.dust = travel.dust.filter((puff) => puff.age < 0.45);
+  if (travel.elapsed < travel.duration) return;
+  game.travel = null;
+  commitTravel(game, travel);
+}
+
+function commitTravel(game: GameState, travel: BoardTravel): void {
+  const selected = pieceById(game.board, travel.pieceId);
+  if (!selected) return;
+  const result = tryMove(game.board, selected.id, travel.to.x, travel.to.y);
   if (!result.ok) return;
   if (result.defenderId) {
     const defender = pieceById(game.board, result.defenderId);
     if (!defender) return;
-    game.fight = { attackerId: selected.id, defenderId: defender.id, from, to: dest };
-    game.combat = createCombat(selected, defender, game.board.luminance.level, dest.x, dest.y);
+    game.fight = { attackerId: selected.id, defenderId: defender.id, from: travel.from, to: travel.to };
+    game.combat = createCombat(selected, defender, game.board.luminance.level, travel.to.x, travel.to.y);
     game.phase = 'combat';
     game.selectedId = null;
     game.spellMenu = false;
     return;
   }
   finishTurn(game, `${UNITS[selected.type].name} moves.`);
+}
+
+function boardPath(board: BoardState, piece: Piece, dest: { x: number; y: number }): { x: number; y: number }[] {
+  const start = { x: piece.x, y: piece.y };
+  if (UNITS[piece.type].movement !== 'ground') return [start, dest];
+  const key = (x: number, y: number) => `${x},${y}`;
+  const prev = new Map<string, string>();
+  const queue = [start];
+  const seen = new Set<string>([key(start.x, start.y)]);
+  const ortho = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (!cur) break;
+    if (cur.x === dest.x && cur.y === dest.y) break;
+    for (const [dx, dy] of ortho) {
+      const x = cur.x + dx;
+      const y = cur.y + dy;
+      if (x < 0 || y < 0 || x > 8 || y > 8) continue;
+      const id = key(x, y);
+      if (seen.has(id)) continue;
+      const occ = pieceAt(board, x, y);
+      const goal = x === dest.x && y === dest.y;
+      if (occ && !goal) continue;
+      if (occ && occ.side === piece.side) continue;
+      seen.add(id);
+      prev.set(id, key(cur.x, cur.y));
+      queue.push({ x, y });
+    }
+  }
+  if (!seen.has(key(dest.x, dest.y))) return [start, dest];
+  const path = [{ x: dest.x, y: dest.y }];
+  let cursor = key(dest.x, dest.y);
+  while (cursor !== key(start.x, start.y)) {
+    const parent = prev.get(cursor);
+    if (!parent) return [start, dest];
+    const [x, y] = parent.split(',').map(Number);
+    path.push({ x, y });
+    cursor = parent;
+  }
+  path.reverse();
+  return path;
 }
 
 function stepCursor(game: GameState, dt: number, input: SideInput, side: Side): void {
@@ -336,6 +482,7 @@ export function loadMatchup(game: GameState, lightType: UnitId, darkType: UnitId
   game.manualPause = false;
   game.spellMenu = false;
   game.debugHold = false;
+  game.travel = null;
   game.fight = {
     attackerId: light.id,
     defenderId: dark.id,
@@ -355,6 +502,7 @@ export function loadShowcaseCombat(game: GameState): void {
   game.join.dark = true;
   game.manualPause = false;
   game.spellMenu = false;
+  game.travel = null;
   game.fight = {
     attackerId: light.id,
     defenderId: dark.id,

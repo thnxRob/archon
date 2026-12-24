@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, updateGame } from '../src/game';
+import { createGame, updateGame, type GameState } from '../src/game';
 import { idleSide, InputController, type FrameInput, type SideInput } from '../src/input';
+
+function settleTravel(game: GameState, input: InputController): void {
+  for (let i = 0; i < 90 && game.travel; i++) {
+    updateGame(game, 1 / 60, input.poll([], new Set()));
+  }
+}
 
 function frame(light: Partial<SideInput> = {}, dark: Partial<SideInput> = {}, extra: Partial<FrameInput> = {}): FrameInput {
   return {
@@ -36,6 +42,10 @@ describe('a full turn into a fight', () => {
     tap(['KeyD']);
     expect(game.cursor.light).toEqual({ x: 4, y: 4 });
     tap(['Space']);
+    expect(game.travel?.pieceId).toBeTruthy();
+    expect(game.board.pieces.find((p) => p.x === 1 && p.y === 4)?.type).toBe('knight');
+    settleTravel(game, input);
+    expect(game.travel).toBeNull();
     expect(game.board.turn).toBe('dark');
     expect(game.board.pieces.find((p) => p.x === 4 && p.y === 4)?.type).toBe('knight');
     expect(game.board.luminance.level).toBe(3);
@@ -46,6 +56,9 @@ describe('a full turn into a fight', () => {
     tap(['ArrowLeft']);
     expect(game.cursor.dark).toEqual({ x: 4, y: 4 });
     tap(['Enter']);
+    expect(game.phase).toBe('strategy');
+    expect(game.travel?.to).toEqual({ x: 4, y: 4 });
+    settleTravel(game, input);
     expect(game.phase).toBe('combat');
     expect(game.combat?.fighters[0].name).toBe('Goblin');
     expect(game.combat?.fighters[1].name).toBe('Knight');
