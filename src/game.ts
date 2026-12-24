@@ -325,6 +325,26 @@ export function mageAlive(board: BoardState, side: Side): boolean {
   return board.pieces.some((piece) => piece.side === side && piece.type === type);
 }
 
+/** Open a live fight between two icon types. Used by the dev screenshot hook. */
+export function loadMatchup(game: GameState, lightType: UnitId, darkType: UnitId): void {
+  const light = game.board.pieces.find((piece) => piece.type === lightType);
+  const dark = game.board.pieces.find((piece) => piece.type === darkType);
+  if (!light || !dark) return;
+  game.phase = 'combat';
+  game.join.light = true;
+  game.join.dark = true;
+  game.manualPause = false;
+  game.spellMenu = false;
+  game.debugHold = false;
+  game.fight = {
+    attackerId: light.id,
+    defenderId: dark.id,
+    from: { x: light.x, y: light.y },
+    to: { x: 4, y: 2 },
+  };
+  game.combat = createCombat(light, dark, game.board.luminance.level, 4, 2);
+}
+
 /** A still combat frame: the Wizard has a fireball in the air, with rocks and bushes on the floor. */
 export function loadShowcaseCombat(game: GameState): void {
   const light = game.board.pieces.find((piece) => piece.type === 'wizard');

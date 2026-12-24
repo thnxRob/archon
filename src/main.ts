@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { loadPaintedAssets, paintedAssetsReady } from './assets';
-import { createGame, loadShowcaseCombat, updateGame } from './game';
+import type { UnitId } from './config';
+import { createGame, loadMatchup, loadShowcaseCombat, updateGame } from './game';
 import { InputController, type PadSnapshot } from './input';
 import { VIEW_H, VIEW_W, render } from './render';
 
@@ -89,6 +90,7 @@ if (import.meta.env.DEV) {
     __archon: {
       game,
       loadShowcaseCombat: () => loadShowcaseCombat(game),
+      loadMatchup: (lightType: UnitId, darkType: UnitId) => loadMatchup(game, lightType, darkType),
       paintedAssetsReady,
     },
   });

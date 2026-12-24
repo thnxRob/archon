@@ -9,7 +9,8 @@ import {
 import { legalMoves, powerPointsHeld, squareLuminance, type Piece } from './board';
 import { ARENA, zoneRadius, type CombatState, type Projectile } from './combat';
 import { mageAlive, pieceUnderCursor, type GameState } from './game';
-import { paintedImage, spriteFor } from './assets';
+import { paintedImage, sheetImage, spriteFor } from './assets';
+import { sheetFrameIndex, spriteSheet } from './sheets';
 import { drawUnit, type UnitPose } from './glyphs';
 import type { FrameInput, SideInput } from './input';
 
@@ -286,11 +287,16 @@ function drawBoardPiece(
   const flyer = isFloater(piece.type);
   const caster = piece.type === 'wizard' || piece.type === 'sorceress';
   const shifter = piece.type === 'shapeshifter';
-  const bob = flyer
-    ? Math.sin(pose.t * 3.2) * 2.6
-    : caster
-      ? Math.sin(pose.t * 2.1) * 1.2
-      : Math.sin(pose.stride) * 0.9;
+  const sheet = readySheet(piece.type);
+  const bob = sheet
+    ? piece.type === 'phoenix'
+      ? Math.sin(pose.t * 3.2) * 1.4
+      : Math.sin(pose.t * 1.6) * 0.45
+    : flyer
+      ? Math.sin(pose.t * 3.2) * 2.6
+      : caster
+        ? Math.sin(pose.t * 2.1) * 1.2
+        : Math.sin(pose.stride) * 0.9;
   const pulse = shifter ? 1 + Math.sin(pose.t * 4.2) * 0.045 : 1;
   ctx.save();
   ctx.translate(cx, selected ? cy - 6 : cy);
@@ -298,14 +304,18 @@ function drawBoardPiece(
   drawSideAura(ctx, piece.side, caster || shifter ? 24 + Math.sin(pose.t * 5) * 3 : 22, shifter);
   ctx.translate(0, bob);
   if (caster) ctx.rotate(Math.sin(pose.t * 1.8) * 0.04);
-  const sprite = spriteFor(piece.type);
-  if (sprite) {
-    const size = 60 * UNITS[piece.type].drawScale;
-    const faceLeft = piece.side === 'dark';
-    drawPaintedSprite(ctx, sprite, size, faceLeft, pulse, pulse);
+  const faceLeft = piece.side === 'dark';
+  const size = 60 * UNITS[piece.type].drawScale * (sheet?.def.drawScale ?? 1);
+  if (sheet) {
+    const playing = sheet.def.loopWhileIdle;
+    drawSheetFrame(ctx, sheet.image, sheet.def, sheetFrameIndex(sheet.def, pose.t, playing), size, faceLeft);
   } else {
-    const size = 58 * UNITS[piece.type].drawScale;
-    drawUnit(ctx, piece.type, piece.side, size, pose);
+    const sprite = spriteFor(piece.type);
+    if (sprite) {
+      drawPaintedSprite(ctx, sprite, size, faceLeft, pulse, pulse);
+    } else {
+      drawUnit(ctx, piece.type, piece.side, 58 * UNITS[piece.type].drawScale, pose);
+    }
   }
   const max = UNITS[piece.type].hp;
   if (piece.hp < max) {
@@ -374,17 +384,22 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     const heavy = fighter.glyph === 'golem' || fighter.glyph === 'troll';
     const caster = fighter.glyph === 'wizard' || fighter.glyph === 'sorceress';
     const shifter = fighter.mimic || fighter.glyph === 'shapeshifter';
-    const bob = flyer
-      ? Math.sin(fighter.anim * (fighter.glyph === 'phoenix' ? 7 : 4.5)) * (4 + fighter.moveBlend * 4)
-      : heavy
-        ? Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 4.5
-        : caster
-          ? Math.sin(fighter.anim * 2.2) * 2.2
-          : Math.sin(fighter.stride * 2) * (1.2 + fighter.moveBlend * 2.2);
+    const sheet = readySheet(fighter.glyph);
+    const bob = sheet
+      ? fighter.glyph === 'phoenix'
+        ? Math.sin(fighter.anim * 4.2) * (2 + fighter.moveBlend * 1.5)
+        : Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 1.6
+      : flyer
+        ? Math.sin(fighter.anim * (fighter.glyph === 'phoenix' ? 7 : 4.5)) * (4 + fighter.moveBlend * 4)
+        : heavy
+          ? Math.abs(Math.sin(fighter.stride)) * fighter.moveBlend * 4.5
+          : caster
+            ? Math.sin(fighter.anim * 2.2) * 2.2
+            : Math.sin(fighter.stride * 2) * (1.2 + fighter.moveBlend * 2.2);
     const lean = Math.max(-0.22, Math.min(0.22, fighter.vx / Math.max(80, fighter.speed) * 0.2));
     const ripple = shifter ? 1 + Math.sin(fighter.anim * 5.5) * 0.05 : 1;
-    const squash = heavy ? 1 + Math.sin(fighter.stride) * fighter.moveBlend * 0.06 : ripple;
-    const stretch = heavy ? 1 - Math.sin(fighter.stride) * fighter.moveBlend * 0.05 : ripple;
+    const squash = sheet ? 1 : heavy ? 1 + Math.sin(fighter.stride) * fighter.moveBlend * 0.06 : ripple;
+    const stretch = sheet ? 1 : heavy ? 1 - Math.sin(fighter.stride) * fighter.moveBlend * 0.05 : ripple;
     const attacking = fighter.swing > 0 || fighter.cooldown > fighter.attack.interval - 0.16;
     const lunge = attacking ? Math.cos(fighter.facing) * (caster ? 5 : 9) : 0;
     ctx.save();
@@ -394,12 +409,25 @@ function drawCombat(ctx: CanvasRenderingContext2D, game: GameState, combat: Comb
     drawSideAura(ctx, fighter.side, aura, shifter);
     ctx.translate(lunge, bob);
     ctx.rotate(lean + (caster ? Math.sin(fighter.anim * 1.7) * 0.05 : 0));
-    const sprite = spriteFor(fighter.glyph);
-    if (sprite) {
-      const size = 118 * fighter.drawScale;
-      drawPaintedSprite(ctx, sprite, size, Math.cos(fighter.facing) < 0, squash, stretch);
+    const faceLeft = Math.cos(fighter.facing) < 0;
+    if (sheet) {
+      const playing = sheet.def.loopWhileIdle || fighter.sheetClock > 0;
+      drawSheetFrame(
+        ctx,
+        sheet.image,
+        sheet.def,
+        sheetFrameIndex(sheet.def, fighter.sheetClock, playing),
+        118 * fighter.drawScale * (sheet.def.drawScale ?? 1),
+        faceLeft,
+      );
     } else {
-      drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+      const sprite = spriteFor(fighter.glyph);
+      if (sprite) {
+        const size = 118 * fighter.drawScale;
+        drawPaintedSprite(ctx, sprite, size, faceLeft, squash, stretch);
+      } else {
+        drawUnit(ctx, fighter.glyph, fighter.side, 96 * fighter.drawScale, pose);
+      }
     }
     if (fighter.hitFlash > 0) {
       ctx.globalAlpha = Math.min(0.7, fighter.hitFlash * 4);
@@ -803,6 +831,39 @@ function drawPowerGem(ctx: CanvasRenderingContext2D, x: number, y: number, cell:
   ctx.rotate(Math.PI / 4);
   ctx.fillStyle = `rgba(255, 226, 150, ${0.8 + pulse * 0.2})`;
   ctx.fillRect(-4.5, -4.5, 9, 9);
+  ctx.restore();
+}
+
+function readySheet(glyph: string): { def: NonNullable<ReturnType<typeof spriteSheet>>; image: HTMLImageElement } | null {
+  const def = spriteSheet(glyph);
+  if (!def) return null;
+  const image = sheetImage(def.src);
+  if (!image) return null;
+  return { def, image };
+}
+
+function drawSheetFrame(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  def: { frames: number; frameWidth: number; frameHeight: number },
+  frame: number,
+  size: number,
+  faceLeft: boolean,
+): void {
+  const index = Math.max(0, Math.min(def.frames - 1, frame));
+  ctx.save();
+  ctx.scale(faceLeft ? -1 : 1, 1);
+  ctx.drawImage(
+    image,
+    index * def.frameWidth,
+    0,
+    def.frameWidth,
+    def.frameHeight,
+    -size / 2,
+    -size / 2,
+    size,
+    size,
+  );
   ctx.restore();
 }
 

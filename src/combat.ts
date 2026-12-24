@@ -11,6 +11,7 @@ import {
   type UnitId,
 } from './config';
 import { bonusAt, type Piece } from './board';
+import { sheetPlaybackRate, spriteSheet } from './sheets';
 
 export const ARENA = { x: 86, y: 78, w: 1108, h: 560 };
 const FIGHTER_RADIUS = 18;
@@ -45,6 +46,8 @@ export interface Fighter {
   /** 0 idle, 1 fully moving. Smoothed so poses ease in and out. */
   moveBlend: number;
   stepMark: number;
+  /** Seconds of sprite-sheet playback. Stride sheets reset to 0 when the unit stops. */
+  sheetClock: number;
 }
 
 export interface Obstacle {
@@ -233,6 +236,7 @@ function makeFighter(
     stride: 0,
     moveBlend: 0,
     stepMark: 0,
+    sheetClock: 0,
   };
 }
 
@@ -295,6 +299,18 @@ function moveFighter(state: CombatState, fighter: Fighter, dx: number, dy: numbe
   else fighter.vx = 0;
   if (!blocked(state, fighter.x, fighter.y + dy, fighter.radius)) fighter.y += dy;
   else fighter.vy = 0;
+}
+
+function advanceSheet(fighter: Fighter, fireHeld: boolean, dt: number): void {
+  const sheet = spriteSheet(fighter.glyph);
+  if (!sheet) return;
+  const pace = Math.hypot(fighter.vx, fighter.vy);
+  const walking = !fireHeld && pace > 16;
+  if (sheet.loopWhileIdle || walking) {
+    fighter.sheetClock += dt * sheetPlaybackRate(sheet, pace, fighter.speed);
+  } else {
+    fighter.sheetClock = 0;
+  }
 }
 
 function flyer(glyph: UnitId): boolean {
@@ -538,6 +554,7 @@ export function stepCombat(state: CombatState, attackerIn: CombatStick, defender
     const gait = fighter.speed < 120 ? 5.2 : fighter.speed < 240 ? 9 : 12;
     fighter.stride += dt * gait * (0.25 + fighter.moveBlend);
     fighter.anim += dt;
+    advanceSheet(fighter, input.fireHeld, dt);
     spawnFx(state, fighter);
   }
   stepFx(state, dt);
